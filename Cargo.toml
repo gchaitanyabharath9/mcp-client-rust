@@ -1,0 +1,11 @@
+[package]
+name = "mcp-client-rust"
+version = "0.1.0"
+edition = "2021"
+authors = ["Chaitanya Bharath Gopu"]
+license = "Apache-2.0"
+description = "Zero-bloat Rust MCP JSON-RPC 2.0 client"
+repository = "https://github.com/gchaitanyabharath9/mcp-client-rust"
+homepage = "https://omnigcloud.com"
+keywords = ["mcp", "json-rpc", "client", "rust", "ai"]
+categories = ["network-programming"]
