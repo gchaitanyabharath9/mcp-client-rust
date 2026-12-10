@@ -1,60 +1,34 @@
 # mcp-client-rust
 
-A small blocking MCP stdio client library and CLI in Rust: spawn a server, initialize, list tools, call tools.
+A small blocking Model Context Protocol (MCP) stdio client library and CLI in Rust.
 
-> **Not published.** The crates.io name `mcp-client-rust` belongs to someone else, so this crate has `publish = false`. It will need a different name if it is ever published. Use it as a git dependency or build from source.
+[![ci](https://github.com/gchaitanyabharath9/mcp-client-rust/actions/workflows/ci.yml/badge.svg)](https://github.com/gchaitanyabharath9/mcp-client-rust/actions/workflows/ci.yml)
 
-## What it does today
+It spawns an MCP server as a child process, performs the `initialize` handshake over stdin/stdout and gives you tools, resources and prompts, as a Rust library or from the command line. No async runtime; three dependencies (`serde`, `serde_json`, `thiserror`); `#![forbid(unsafe_code)]`.
 
-- Spawns an MCP server process (`command` + `args`) and speaks newline-delimited JSON-RPC 2.0 over its stdin/stdout. The server's stderr is passed through.
-- Sends `initialize` offering `protocolVersion` `2025-06-18` and `clientInfo`, then the `notifications/initialized` notification. A server may answer `2025-06-18`, `2025-03-26` or `2024-11-05` (`Client::protocol_version` reports which); any other answer is refused (`Error::UnsupportedProtocolVersion`).
-- `tools/list`, `resources/list` and `prompts/list` (each follows `nextCursor`, at most 100 pages), `tools/call` with a JSON-object `arguments` value, `resources/read` and `prompts/get`. Results are parsed into typed structs (`InitializeResult`, `Tool`, `CallToolResult`, `Content`); unknown content fields are kept.
-- Matches responses by request id; responses with unknown ids (for example a reply that arrives after a timeout) are ignored. Server notifications are ignored. Lines that are not valid JSON-RPC are skipped and counted (`Client::malformed_lines`).
-- Answers server-to-client `ping` requests with `{}` and any other server request with JSON-RPC error `-32601`.
-- JSON-RPC `error` objects become `Error::Rpc(RpcError { code, message, data })`. Other failures are typed too: `Timeout`, `ServerExited`, `LineTooLong`, `Protocol`, `Spawn`, `Io`, `Json`, `InvalidArguments`.
-- Per-request timeout (default 30 s) using a reader thread and a channel; no async runtime.
-- Incoming lines are capped at 1 MiB by default (`ClientOptions::max_line_bytes`); a longer line ends the session with `Error::LineTooLong`.
-- Clean shutdown: `Client::shutdown` (and `Drop`) close stdin, wait up to 2 s for the server to exit, then kill it.
+> **Not published.** The crates.io name `mcp-client-rust` belongs to someone else, so this crate has `publish = false`. Install it from git or build from source.
 
-Dependencies: `serde`, `serde_json`, `thiserror`. `#![forbid(unsafe_code)]`.
+## Install
 
-## CLI
+Requires Rust 1.85 or newer.
 
 ```
-mcp-client-rust [--timeout-secs N] list -- <server command> [args...]
-mcp-client-rust [--timeout-secs N] call <tool> ['<json object>'] -- <server command> [args...]
+cargo install --git https://github.com/gchaitanyabharath9/mcp-client-rust mcp-client-rust
 ```
 
-Exit status: 0 ok, 1 error (including a tool result with `isError: true`, which is still printed), 2 usage error.
+As a library dependency:
 
-Example, run against the test-only mock server in this repo (`tests/support/mock_server.rs`):
+```toml
+[dependencies]
+mcp-client-rust = { git = "https://github.com/gchaitanyabharath9/mcp-client-rust" }
+```
+
+## Quick start
+
+Build the CLI and the test-only mock server, then talk to the mock (run from the cargo target's `debug` directory; on Windows the binaries end in `.exe`):
 
 ```
 $ cargo build
-$ mcp-client-rust list -- mock-mcp-server
-[
-  {
-    "name": "echo",
-    "description": "mock echo",
-    "inputSchema": {
-      "type": "object"
-    }
-  },
-  {
-    "name": "add",
-    "description": "mock add",
-    "inputSchema": {
-      "type": "object"
-    }
-  },
-  {
-    "name": "fail",
-    "description": "mock fail",
-    "inputSchema": {
-      "type": "object"
-    }
-  }
-]
 $ mcp-client-rust call add '{"a":2,"b":40}' -- mock-mcp-server
 {
   "content": [
@@ -68,42 +42,137 @@ $ mcp-client-rust call add '{"a":2,"b":40}' -- mock-mcp-server
   },
   "isError": false
 }
-$ mcp-client-rust call fail '{}' -- mock-mcp-server
-error: JSON-RPC error -32000: tool failed on purpose
-$ echo $?
-1
+$ mcp-client-rust read file:///readme.txt -- mock-mcp-server
+{
+  "contents": [
+    {
+      "uri": "file:///readme.txt",
+      "mimeType": "text/plain",
+      "text": "hello from a resource\n"
+    }
+  ]
+}
+$ mcp-client-rust prompt summarize '{"topic":"MCP"}' -- mock-mcp-server
+{
+  "description": "Summary prompt",
+  "messages": [
+    {
+      "role": "user",
+      "content": {
+        "type": "text",
+        "text": "Summarize MCP."
+      }
+    }
+  ]
+}
 ```
 
-(Binary paths shortened; both binaries are in the cargo target directory after `cargo build`.)
+## CLI
+
+```
+mcp-client-rust [--timeout-secs N] <subcommand> -- <server command> [args...]
+
+  info                          print the server's initialize result
+  list                          list tools
+  call <tool> ['<json object>'] call a tool
+  resources                     list resources
+  read <uri>                    read one resource
+  prompts                       list prompts
+  prompt <name> ['<json object of strings>']
+                                get a prompt with string arguments
+```
+
+Output is pretty-printed JSON on stdout. Exit status: 0 ok, 1 error (including a tool result with `isError: true`, which is still printed), 2 usage error. The server's stderr is passed through.
 
 ## Library
 
 ```rust
 use mcp_client_rust::{Client, ClientOptions};
 use serde_json::json;
+use std::collections::BTreeMap;
 
 let mut client = Client::spawn("my-mcp-server", ["--stdio"], ClientOptions::default())?;
-println!("{}", client.server_info().server_info.name);
+println!("{} speaks {}", client.server_info().server_info.name, client.protocol_version());
 for tool in client.list_tools()? {
     println!("{}", tool.name);
 }
 let result = client.call_tool("echo", json!({ "text": "hi" }))?;
+let readme = client.read_resource("file:///readme.txt")?;
+let prompt = client.get_prompt("summarize", &BTreeMap::from([("topic".into(), "MCP".into())]))?;
 client.shutdown()?;
 ```
 
-## Tests
+API docs: `cargo doc --no-deps --open`.
 
-`cargo test` runs unit tests (framing, parsing, error mapping, malformed and hostile lines, the 1 MiB line cap) and integration tests that spawn the mock server as a real child process: initialize handshake, `tools/list` with pagination and a server `ping`, `tools/call` success, JSON-RPC error, tool-level `isError`, server exiting before and after initialize, timeout followed by a successful request, oversized line, endless pagination, protocol version mismatch, and the CLI. Gate output from the last local run is in `upgrade-evidence/gates.txt`.
+## Features
+
+- **Protocol negotiation.** Offers `2025-06-18`; accepts a server that answers `2025-06-18`, `2025-03-26` or `2024-11-05` (`Client::protocol_version` reports which). Any other answer is refused with `Error::UnsupportedProtocolVersion`.
+- **Tools:** `tools/list` and `tools/call` (arguments must be a JSON object).
+- **Resources:** `resources/list` and `resources/read` (text and base64 `blob` contents; blobs are not decoded).
+- **Prompts:** `prompts/list` and `prompts/get` with string arguments.
+- List methods follow `nextCursor`, at most 100 pages.
+- Typed results (`InitializeResult`, `Tool`, `CallToolResult`, `Resource`, `ReadResourceResult`, `Prompt`, `GetPromptResult`, ...); unknown content-block fields are kept.
+- Responses are matched by request id; late or unknown responses (for example after a timeout) are ignored. Server notifications are ignored. Lines that are not valid JSON-RPC are skipped and counted (`Client::malformed_lines`).
+- Server-to-client `ping` is answered with `{}`; any other server request gets JSON-RPC error `-32601`.
+- Typed errors: `Rpc(RpcError { code, message, data })`, `Timeout`, `ServerExited`, `LineTooLong`, `Protocol`, `UnsupportedProtocolVersion`, `Spawn`, `Io`, `Json`, `InvalidArguments`.
+- Per-request timeout (default 30 s) through a reader thread and a channel.
+- Incoming lines are capped at 1 MiB by default (`ClientOptions::max_line_bytes`; a trailing `\r` counts towards the cap).
+- `Client::shutdown` (and `Drop`) close stdin, wait up to 2 s for the server to exit, then kill it.
+- Framing and parsing (`encode_request`, `parse_message`, `read_line_limited`) are public and usable without a server.
+
+## Tested against mcp-guard-mcp 0.1.0
+
+`mcp-guard-mcp` 0.1.0 built from the `mcp-guard-cli` repository (`cargo build --release` of its `mcp-guard-mcp` package) with that repository's `policies/example.yaml`. Paths shortened; the full output is in `upgrade-evidence/gates.txt`.
+
+```
+$ mcp-client-rust info -- mcp-guard-mcp --policy policies/example.yaml
+{
+  "protocolVersion": "2025-06-18",
+  "capabilities": {
+    "tools": {}
+  },
+  "serverInfo": {
+    "name": "mcp-guard-mcp",
+    "version": "0.1.0",
+    "title": "mcp-guard: policy checks for MCP tool calls"
+  },
+  "instructions": "..."
+}
+$ mcp-client-rust list -- mcp-guard-mcp --policy policies/example.yaml | grep '^    "name"'
+    "name": "check_tool_call",
+    "name": "get_guard_status",
+    "name": "inspect_tool_schema",
+    "name": "validate_policy",
+$ mcp-client-rust call check_tool_call '{"tool_name":"exec_shell","arguments":{"cmd":"ls"}}' \
+    -- mcp-guard-mcp --policy policies/example.yaml \
+    | grep -E '^    "(outcome|policy_sha256)"|^      "(allow|reason|tool|code)"'
+      "allow": false,
+      "reason": "tool is on the blocklist",
+      "tool": "exec_shell"
+    "outcome": "deny",
+    "policy_sha256": "78485d3d70acf0c908d4d7f01079d7aa1bf1fe54f3c74b58296e8a64166ae314",
+      "code": "TOOL_BLOCKLISTED",
+$ mcp-client-rust resources -- mcp-guard-mcp --policy policies/example.yaml
+error: JSON-RPC error -32601: resources/list
+```
+
+(The `instructions` text is elided above. The server offers tools only, so `resources/list` is answered with "method not found".)
 
 ## Limitations
 
 - Only the stdio transport. No Streamable HTTP or SSE.
-- Typed helpers cover tools, resources (list/read) and prompts (list/get). Resource templates, subscriptions, sampling, roots, elicitation, completion, logging control, progress and cancellation are not implemented (`Client::request` can send other methods and returns raw JSON).
-- The client does not change its behaviour per negotiated revision; fields a 2024-11-05 server never sends simply stay empty.
+- Not implemented: resource templates and subscriptions, sampling, roots, elicitation, completion, logging control, progress and cancellation. `Client::request` can send any method and returns raw JSON.
+- The client does not change behaviour per negotiated revision; fields an older server never sends stay empty.
 - Blocking API, one request in flight at a time (`&mut self`); no async interface.
-- A response with `id: null` (a server's reply to a request it could not parse) is ignored, so the request ends in a timeout rather than an error.
+- A response with `id: null` (a server's reply to a request it could not parse) is ignored, so that request ends in a timeout rather than an error.
 - After a line exceeds the size cap the session is unusable; open a new client.
-- The mock server is built as a second binary (`mock-mcp-server`) of this package so tests can find it via `CARGO_BIN_EXE_mock-mcp-server`; `cargo install` would install it too.
-- The gates were run locally on Windows only. The CI workflow targets ubuntu-latest but has not run on this branch yet; macOS is not tested.
+- The mock server is a second binary (`mock-mcp-server`) of this package so tests can find it; `cargo install` installs it too.
+- Tested locally on Windows only. CI is set up for Linux, Windows and macOS plus an MSRV (1.85) job.
 
-License: Apache-2.0. © Chaitanya Bharath Gopu.
+## Contributing
+
+Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for the checks to run, and [CHANGELOG.md](CHANGELOG.md) for history. Report security issues as described in [SECURITY.md](SECURITY.md).
+
+## Licence
+
+Apache-2.0. See [LICENSE-APACHE](LICENSE-APACHE). © Chaitanya Bharath Gopu.
