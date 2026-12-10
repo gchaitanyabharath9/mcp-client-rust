@@ -1,2 +1,709 @@
-pub fn jsonrpc_ping(id: u64) -> String { format!("ping:{id}") }
-#[cfg(test)] mod tests { use super::*; #[test] fn t() { assert_eq!(jsonrpc_ping(1), "ping:1"); } }
+//! A small, blocking Model Context Protocol (MCP) client for the stdio transport.
+//!
+//! The client spawns a server process, speaks newline-delimited JSON-RPC 2.0 over
+//! the child's stdin/stdout, performs the `initialize` handshake and exposes
+//! `tools/list` and `tools/call`. Responses are matched by request id; server
+//! notifications are ignored; every request has a timeout. A background reader
+//! thread feeds lines into a channel, so no async runtime is needed.
+#![forbid(unsafe_code)]
+
+use std::ffi::OsStr;
+use std::io::{self, BufRead, BufReader, Read, Write};
+use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Map, Value};
+
+/// The MCP protocol revision this client requests in `initialize`.
+pub const PROTOCOL_VERSION: &str = "2025-06-18";
+
+/// Default cap on the size of one incoming line (1 MiB), excluding the newline.
+pub const DEFAULT_MAX_LINE_BYTES: usize = 1024 * 1024;
+
+/// Upper bound on `tools/list` pages followed, to stop a server that never ends pagination.
+pub const MAX_LIST_PAGES: usize = 100;
+
+/// Errors returned by this crate.
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    /// The server process could not be started.
+    #[error("failed to spawn server process: {0}")]
+    Spawn(#[source] io::Error),
+    /// An I/O error while talking to the server.
+    #[error("i/o error: {0}")]
+    Io(#[from] io::Error),
+    /// A message could not be encoded or decoded as JSON.
+    #[error("invalid JSON: {0}")]
+    Json(#[from] serde_json::Error),
+    /// The server answered with a JSON-RPC `error` object.
+    #[error("JSON-RPC error {}: {}", .0.code, .0.message)]
+    Rpc(RpcError),
+    /// No matching response arrived within the configured timeout.
+    #[error("timed out after {after:?} waiting for a response to `{method}`")]
+    Timeout { method: String, after: Duration },
+    /// The server closed its stdout (usually because it exited).
+    #[error("server closed its stdout before responding")]
+    ServerExited,
+    /// An incoming line exceeded the configured size cap.
+    #[error("incoming line exceeds the {limit}-byte limit")]
+    LineTooLong { limit: usize },
+    /// A message was valid JSON but not a valid JSON-RPC 2.0 / MCP message.
+    #[error("protocol error: {0}")]
+    Protocol(String),
+    /// The server negotiated a protocol version this client does not speak.
+    #[error(
+        "server replied with unsupported protocol version {0:?} (client speaks {PROTOCOL_VERSION})"
+    )]
+    UnsupportedProtocolVersion(String),
+    /// Tool arguments were not a JSON object.
+    #[error("tool arguments must be a JSON object")]
+    InvalidArguments,
+}
+
+/// Convenience alias.
+pub type Result<T, E = Error> = std::result::Result<T, E>;
+
+/// A JSON-RPC 2.0 error object.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RpcError {
+    pub code: i64,
+    pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data: Option<Value>,
+}
+
+/// Name and version of a client or server (`clientInfo` / `serverInfo`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Implementation {
+    pub name: String,
+    pub version: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+}
+
+/// Result of `initialize`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InitializeResult {
+    pub protocol_version: String,
+    #[serde(default)]
+    pub capabilities: Value,
+    pub server_info: Implementation,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instructions: Option<String>,
+}
+
+/// One tool as described by `tools/list`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Tool {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    pub input_schema: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_schema: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub annotations: Option<Value>,
+}
+
+/// One page of `tools/list`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListToolsResult {
+    pub tools: Vec<Tool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
+}
+
+/// One content block of a tool result. `kind` is the MCP `type` field
+/// (`text`, `image`, `audio`, `resource_link`, `resource`, ...); every other
+/// field is kept in `extra` so unknown block types survive a round trip.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Content {
+    #[serde(rename = "type")]
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
+}
+
+/// Result of `tools/call`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CallToolResult {
+    #[serde(default)]
+    pub content: Vec<Content>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub structured_content: Option<Value>,
+    /// `true` when the tool itself reports failure (distinct from a JSON-RPC error).
+    #[serde(default)]
+    pub is_error: bool,
+}
+
+/// A parsed incoming JSON-RPC message.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Incoming {
+    /// A response to one of our requests.
+    Response {
+        id: Value,
+        outcome: std::result::Result<Value, RpcError>,
+    },
+    /// A notification from the server (no id).
+    Notification {
+        method: String,
+        params: Option<Value>,
+    },
+    /// A request from the server to the client.
+    Request {
+        id: Value,
+        method: String,
+        params: Option<Value>,
+    },
+}
+
+/// Encode a JSON-RPC request as one newline-terminated line.
+pub fn encode_request(id: u64, method: &str, params: Option<&Value>) -> Result<Vec<u8>> {
+    let mut msg = json!({"jsonrpc": "2.0", "id": id, "method": method});
+    if let Some(p) = params {
+        msg["params"] = p.clone();
+    }
+    frame(&msg)
+}
+
+/// Encode a JSON-RPC notification as one newline-terminated line.
+pub fn encode_notification(method: &str, params: Option<&Value>) -> Result<Vec<u8>> {
+    let mut msg = json!({"jsonrpc": "2.0", "method": method});
+    if let Some(p) = params {
+        msg["params"] = p.clone();
+    }
+    frame(&msg)
+}
+
+fn frame(msg: &Value) -> Result<Vec<u8>> {
+    // serde_json escapes control characters inside strings, so the compact
+    // encoding never contains a raw newline.
+    let mut out = serde_json::to_vec(msg)?;
+    out.push(b'\n');
+    Ok(out)
+}
+
+/// Read one `\n`-terminated line (a trailing `\r` is stripped) of at most
+/// `limit` bytes. Returns `Ok(None)` at end of stream. A final line without a
+/// newline is returned as-is. A line longer than `limit` is an error and the
+/// stream should be considered unusable afterwards.
+pub fn read_line_limited<R: BufRead>(reader: &mut R, limit: usize) -> Result<Option<Vec<u8>>> {
+    let mut line = Vec::new();
+    loop {
+        let buf = match reader.fill_buf() {
+            Ok(b) => b,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e.into()),
+        };
+        if buf.is_empty() {
+            return Ok(if line.is_empty() {
+                None
+            } else {
+                Some(strip_cr(line))
+            });
+        }
+        if let Some(pos) = buf.iter().position(|&b| b == b'\n') {
+            if line.len() + pos > limit {
+                return Err(Error::LineTooLong { limit });
+            }
+            line.extend_from_slice(&buf[..pos]);
+            reader.consume(pos + 1);
+            return Ok(Some(strip_cr(line)));
+        }
+        let n = buf.len();
+        if line.len() + n > limit {
+            return Err(Error::LineTooLong { limit });
+        }
+        line.extend_from_slice(buf);
+        reader.consume(n);
+    }
+}
+
+fn strip_cr(mut line: Vec<u8>) -> Vec<u8> {
+    if line.last() == Some(&b'\r') {
+        line.pop();
+    }
+    line
+}
+
+/// Parse one line into a JSON-RPC message. Batches (JSON arrays) are rejected,
+/// as MCP 2025-06-18 removed batching.
+pub fn parse_message(line: &[u8]) -> Result<Incoming> {
+    let value: Value = serde_json::from_slice(line)?;
+    let Value::Object(mut obj) = value else {
+        return Err(Error::Protocol("message is not a JSON object".into()));
+    };
+    if obj.get("jsonrpc").and_then(Value::as_str) != Some("2.0") {
+        return Err(Error::Protocol(
+            "missing or wrong \"jsonrpc\" version".into(),
+        ));
+    }
+    let params = obj.remove("params");
+    match (obj.remove("method"), obj.remove("id")) {
+        (Some(Value::String(method)), Some(id)) => Ok(Incoming::Request { id, method, params }),
+        (Some(Value::String(method)), None) => Ok(Incoming::Notification { method, params }),
+        (Some(_), _) => Err(Error::Protocol("\"method\" is not a string".into())),
+        (None, Some(id)) => {
+            let outcome = match (obj.remove("result"), obj.remove("error")) {
+                (Some(result), None) => Ok(result),
+                (None, Some(err)) => Err(serde_json::from_value::<RpcError>(err)
+                    .map_err(|e| Error::Protocol(format!("malformed error object: {e}")))?),
+                (Some(_), Some(_)) => {
+                    return Err(Error::Protocol(
+                        "response has both \"result\" and \"error\"".into(),
+                    ))
+                }
+                (None, None) => {
+                    return Err(Error::Protocol(
+                        "response has neither \"result\" nor \"error\"".into(),
+                    ))
+                }
+            };
+            Ok(Incoming::Response { id, outcome })
+        }
+        (None, None) => Err(Error::Protocol(
+            "message has neither \"method\" nor \"id\"".into(),
+        )),
+    }
+}
+
+/// Options for [`Client::spawn`].
+#[derive(Debug, Clone)]
+pub struct ClientOptions {
+    /// Per-request timeout (default 30 s).
+    pub timeout: Duration,
+    /// Cap on one incoming line (default [`DEFAULT_MAX_LINE_BYTES`]).
+    pub max_line_bytes: usize,
+    /// How long [`Client::shutdown`] waits after closing stdin before killing (default 2 s).
+    pub shutdown_grace: Duration,
+    /// Sent as `clientInfo`.
+    pub client_info: Implementation,
+}
+
+impl Default for ClientOptions {
+    fn default() -> Self {
+        Self {
+            timeout: Duration::from_secs(30),
+            max_line_bytes: DEFAULT_MAX_LINE_BYTES,
+            shutdown_grace: Duration::from_secs(2),
+            client_info: Implementation {
+                name: env!("CARGO_PKG_NAME").to_string(),
+                version: env!("CARGO_PKG_VERSION").to_string(),
+                title: None,
+            },
+        }
+    }
+}
+
+enum Event {
+    Message(Incoming),
+    Malformed,
+    Failed(Error),
+    Eof,
+}
+
+/// A connected, initialized MCP stdio client.
+pub struct Client {
+    child: Child,
+    stdin: Option<ChildStdin>,
+    rx: Receiver<Event>,
+    next_id: u64,
+    timeout: Duration,
+    shutdown_grace: Duration,
+    server: Option<InitializeResult>,
+    malformed_lines: u64,
+}
+
+impl Client {
+    /// Spawn `program args...`, then run the `initialize` handshake and send
+    /// `notifications/initialized`. The child's stderr is inherited.
+    pub fn spawn<P, I, S>(program: P, args: I, options: ClientOptions) -> Result<Self>
+    where
+        P: AsRef<OsStr>,
+        I: IntoIterator<Item = S>,
+        S: AsRef<OsStr>,
+    {
+        let mut child = Command::new(program)
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit())
+            .spawn()
+            .map_err(Error::Spawn)?;
+        let stdin = child.stdin.take();
+        let stdout = child.stdout.take();
+        let (tx, rx) = mpsc::channel();
+        let mut client = Client {
+            child,
+            stdin,
+            rx,
+            next_id: 1,
+            timeout: options.timeout,
+            shutdown_grace: options.shutdown_grace,
+            server: None,
+            malformed_lines: 0,
+        };
+        let Some(stdout) = stdout else {
+            return Err(Error::Protocol("child stdout was not captured".into()));
+        };
+        let limit = options.max_line_bytes;
+        thread::Builder::new()
+            .name("mcp-stdout-reader".into())
+            .spawn(move || reader_loop(stdout, limit, tx))?;
+
+        let params = json!({
+            "protocolVersion": PROTOCOL_VERSION,
+            "capabilities": {},
+            "clientInfo": options.client_info,
+        });
+        let result = client.request("initialize", Some(params))?;
+        let init: InitializeResult = serde_json::from_value(result)?;
+        if init.protocol_version != PROTOCOL_VERSION {
+            return Err(Error::UnsupportedProtocolVersion(init.protocol_version));
+        }
+        client.notify("notifications/initialized", None)?;
+        client.server = Some(init);
+        Ok(client)
+    }
+
+    /// The server's `initialize` result.
+    pub fn server_info(&self) -> &InitializeResult {
+        self.server
+            .as_ref()
+            .expect("Client is only returned after a successful initialize")
+    }
+
+    /// Number of incoming lines skipped because they were not valid JSON-RPC.
+    pub fn malformed_lines(&self) -> u64 {
+        self.malformed_lines
+    }
+
+    /// `tools/list`, following `nextCursor` up to [`MAX_LIST_PAGES`] pages.
+    pub fn list_tools(&mut self) -> Result<Vec<Tool>> {
+        let mut tools = Vec::new();
+        let mut cursor: Option<String> = None;
+        for _ in 0..MAX_LIST_PAGES {
+            let params = cursor.as_ref().map(|c| json!({ "cursor": c }));
+            let page: ListToolsResult =
+                serde_json::from_value(self.request("tools/list", params)?)?;
+            tools.extend(page.tools);
+            match page.next_cursor {
+                Some(next) => cursor = Some(next),
+                None => return Ok(tools),
+            }
+        }
+        Err(Error::Protocol(format!(
+            "tools/list did not finish within {MAX_LIST_PAGES} pages"
+        )))
+    }
+
+    /// `tools/call`. `arguments` must be a JSON object (or `null` for none).
+    pub fn call_tool(&mut self, name: &str, arguments: Value) -> Result<CallToolResult> {
+        let params = match arguments {
+            Value::Object(_) => json!({ "name": name, "arguments": arguments }),
+            Value::Null => json!({ "name": name }),
+            _ => return Err(Error::InvalidArguments),
+        };
+        Ok(serde_json::from_value(
+            self.request("tools/call", Some(params))?,
+        )?)
+    }
+
+    /// Send a request and wait for the response with the same id.
+    pub fn request(&mut self, method: &str, params: Option<Value>) -> Result<Value> {
+        let id = self.next_id;
+        self.next_id += 1;
+        self.write(&encode_request(id, method, params.as_ref())?)?;
+        let deadline = Instant::now() + self.timeout;
+        loop {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            let event = match self.rx.recv_timeout(remaining) {
+                Ok(ev) => ev,
+                Err(RecvTimeoutError::Timeout) => {
+                    return Err(Error::Timeout {
+                        method: method.to_string(),
+                        after: self.timeout,
+                    })
+                }
+                Err(RecvTimeoutError::Disconnected) => return Err(Error::ServerExited),
+            };
+            match event {
+                Event::Message(Incoming::Response { id: rid, outcome }) => {
+                    if rid.as_u64() == Some(id) {
+                        return outcome.map_err(Error::Rpc);
+                    }
+                    // Late or unknown response (e.g. after an earlier timeout): ignore.
+                }
+                Event::Message(Incoming::Notification { .. }) => {}
+                Event::Message(Incoming::Request {
+                    id: rid, method: m, ..
+                }) => {
+                    self.answer_server_request(rid, &m)?;
+                }
+                Event::Malformed => self.malformed_lines += 1,
+                Event::Failed(e) => return Err(e),
+                Event::Eof => return Err(Error::ServerExited),
+            }
+        }
+    }
+
+    /// Send a notification (no response expected).
+    pub fn notify(&mut self, method: &str, params: Option<Value>) -> Result<()> {
+        self.write(&encode_notification(method, params.as_ref())?)
+    }
+
+    /// Close stdin, wait up to the grace period for the server to exit, then kill it.
+    pub fn shutdown(mut self) -> Result<ExitStatus> {
+        self.shutdown_inner()
+    }
+
+    fn answer_server_request(&mut self, id: Value, method: &str) -> Result<()> {
+        // This client offers no capabilities; answer `ping` and refuse the rest.
+        let reply = if method == "ping" {
+            json!({"jsonrpc": "2.0", "id": id, "result": {}})
+        } else {
+            json!({"jsonrpc": "2.0", "id": id,
+                   "error": {"code": -32601, "message": "Method not found"}})
+        };
+        self.write(&frame(&reply)?)
+    }
+
+    fn write(&mut self, bytes: &[u8]) -> Result<()> {
+        let stdin = self.stdin.as_mut().ok_or(Error::ServerExited)?;
+        match stdin.write_all(bytes).and_then(|()| stdin.flush()) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == io::ErrorKind::BrokenPipe => Err(Error::ServerExited),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    fn shutdown_inner(&mut self) -> Result<ExitStatus> {
+        drop(self.stdin.take());
+        let deadline = Instant::now() + self.shutdown_grace;
+        loop {
+            if let Some(status) = self.child.try_wait()? {
+                return Ok(status);
+            }
+            if Instant::now() >= deadline {
+                break;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        // Ignore the error: the child may have exited between try_wait and kill.
+        let _ = self.child.kill();
+        Ok(self.child.wait()?)
+    }
+}
+
+impl Drop for Client {
+    fn drop(&mut self) {
+        if matches!(self.child.try_wait(), Ok(None)) {
+            let _ = self.shutdown_inner();
+        }
+    }
+}
+
+fn reader_loop<R: Read>(stdout: R, limit: usize, tx: Sender<Event>) {
+    let mut reader = BufReader::new(stdout);
+    loop {
+        let event = match read_line_limited(&mut reader, limit) {
+            Ok(None) => {
+                let _ = tx.send(Event::Eof);
+                return;
+            }
+            Ok(Some(line)) if line.iter().all(u8::is_ascii_whitespace) => continue,
+            Ok(Some(line)) => match parse_message(&line) {
+                Ok(msg) => Event::Message(msg),
+                Err(_) => Event::Malformed,
+            },
+            Err(e) => {
+                let _ = tx.send(Event::Failed(e));
+                return;
+            }
+        };
+        if tx.send(event).is_err() {
+            return;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+
+    fn lines(input: &[u8], limit: usize) -> Vec<Result<Option<Vec<u8>>>> {
+        let mut r = BufReader::with_capacity(4, Cursor::new(input.to_vec()));
+        let mut out = Vec::new();
+        loop {
+            let item = read_line_limited(&mut r, limit);
+            let stop = !matches!(item, Ok(Some(_)));
+            out.push(item);
+            if stop {
+                return out;
+            }
+        }
+    }
+
+    #[test]
+    fn encode_request_is_one_line_even_with_newlines_in_strings() {
+        let params = json!({"name": "a\nb", "arguments": {"s": "x\r\ny"}});
+        let bytes = encode_request(7, "tools/call", Some(&params)).unwrap();
+        assert_eq!(bytes.iter().filter(|&&b| b == b'\n').count(), 1);
+        assert_eq!(bytes.last(), Some(&b'\n'));
+        let v: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(v["jsonrpc"], "2.0");
+        assert_eq!(v["id"], 7);
+        assert_eq!(v["method"], "tools/call");
+        assert_eq!(v["params"]["name"], "a\nb");
+    }
+
+    #[test]
+    fn encode_notification_has_no_id_and_omits_absent_params() {
+        let bytes = encode_notification("notifications/initialized", None).unwrap();
+        let v: Value = serde_json::from_slice(&bytes).unwrap();
+        assert!(v.get("id").is_none());
+        assert!(v.get("params").is_none());
+        assert_eq!(v["method"], "notifications/initialized");
+    }
+
+    #[test]
+    fn read_line_splits_strips_cr_and_handles_missing_final_newline() {
+        let got = lines(b"{\"a\":1}\r\n\n{\"b\":2}", 64);
+        let got: Vec<_> = got.into_iter().map(|r| r.unwrap()).collect();
+        assert_eq!(
+            got,
+            vec![
+                Some(b"{\"a\":1}".to_vec()),
+                Some(Vec::new()),
+                Some(b"{\"b\":2}".to_vec()),
+                None
+            ]
+        );
+    }
+
+    #[test]
+    fn read_line_accepts_exactly_limit_and_rejects_one_more() {
+        let ok = lines(b"abcd\n", 4);
+        assert_eq!(ok[0].as_ref().unwrap().as_deref(), Some(&b"abcd"[..]));
+        let too_long = lines(b"abcde\n", 4);
+        assert!(matches!(too_long[0], Err(Error::LineTooLong { limit: 4 })));
+        // Also when the over-long line never ends (no newline before EOF).
+        let unterminated = lines(&[b'x'; 100], 10);
+        assert!(matches!(
+            unterminated[0],
+            Err(Error::LineTooLong { limit: 10 })
+        ));
+    }
+
+    #[test]
+    fn read_line_rejects_line_over_one_mib_default() {
+        let mut big = vec![b'a'; DEFAULT_MAX_LINE_BYTES + 1];
+        big.push(b'\n');
+        let mut r = BufReader::new(Cursor::new(big));
+        assert!(matches!(
+            read_line_limited(&mut r, DEFAULT_MAX_LINE_BYTES),
+            Err(Error::LineTooLong { .. })
+        ));
+    }
+
+    #[test]
+    fn parse_success_response() {
+        let m = parse_message(br#"{"jsonrpc":"2.0","id":3,"result":{"tools":[]}}"#).unwrap();
+        assert_eq!(
+            m,
+            Incoming::Response {
+                id: json!(3),
+                outcome: Ok(json!({"tools": []}))
+            }
+        );
+    }
+
+    #[test]
+    fn parse_error_response_maps_to_rpc_error() {
+        let m = parse_message(
+            br#"{"jsonrpc":"2.0","id":4,"error":{"code":-32602,"message":"bad","data":{"x":1}}}"#,
+        )
+        .unwrap();
+        let Incoming::Response {
+            outcome: Err(e), ..
+        } = m
+        else {
+            panic!("expected error response, got {m:?}");
+        };
+        assert_eq!(e.code, -32602);
+        assert_eq!(e.message, "bad");
+        assert_eq!(e.data, Some(json!({"x": 1})));
+        assert_eq!(Error::Rpc(e).to_string(), "JSON-RPC error -32602: bad");
+    }
+
+    #[test]
+    fn parse_notification_and_server_request() {
+        let n = parse_message(br#"{"jsonrpc":"2.0","method":"notifications/message","params":{}}"#)
+            .unwrap();
+        assert!(
+            matches!(n, Incoming::Notification { ref method, .. } if method == "notifications/message")
+        );
+        let r = parse_message(br#"{"jsonrpc":"2.0","id":"s1","method":"ping"}"#).unwrap();
+        assert!(matches!(r, Incoming::Request { ref id, .. } if id == "s1"));
+    }
+
+    #[test]
+    fn parse_rejects_malformed_and_hostile_messages() {
+        let cases: &[&[u8]] = &[
+            b"not json",
+            b"{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":",
+            b"[{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}]",
+            b"42",
+            b"{\"id\":1,\"result\":{}}",
+            b"{\"jsonrpc\":\"1.0\",\"id\":1,\"result\":{}}",
+            b"{\"jsonrpc\":\"2.0\",\"id\":1}",
+            b"{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{},\"error\":{\"code\":1,\"message\":\"m\"}}",
+            b"{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":\"x\"}}",
+            b"{\"jsonrpc\":\"2.0\",\"method\":5}",
+            b"{\"jsonrpc\":\"2.0\"}",
+            b"\xff\xfe\x00",
+        ];
+        for case in cases {
+            assert!(
+                parse_message(case).is_err(),
+                "accepted: {}",
+                String::from_utf8_lossy(case)
+            );
+        }
+    }
+
+    #[test]
+    fn call_tool_result_keeps_unknown_content_fields() {
+        let raw = json!({
+            "content": [
+                {"type": "text", "text": "hi"},
+                {"type": "image", "data": "AAAA", "mimeType": "image/png"}
+            ],
+            "structuredContent": {"n": 1},
+            "isError": false
+        });
+        let r: CallToolResult = serde_json::from_value(raw.clone()).unwrap();
+        assert_eq!(r.content[0].text.as_deref(), Some("hi"));
+        assert_eq!(r.content[1].kind, "image");
+        assert_eq!(r.content[1].extra["mimeType"], "image/png");
+        assert_eq!(serde_json::to_value(&r).unwrap(), raw);
+    }
+
+    #[test]
+    fn tool_without_input_schema_is_rejected() {
+        let raw = json!({"tools": [{"name": "x"}]});
+        assert!(serde_json::from_value::<ListToolsResult>(raw).is_err());
+    }
+}
