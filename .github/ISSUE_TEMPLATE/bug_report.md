@@ -14,7 +14,7 @@ The command or code you ran, and the MCP server it talked to (name and
 version). If you can, run with the mock server in `tests/support/` instead.
 
 ```
-mcp-client-rust ... -- <server command>
+mcp-client-stdio ... -- <server command>
 ```
 
 **Output**
@@ -23,6 +23,6 @@ stdout and stderr, with any secrets removed.
 
 **Environment**
 
-- mcp-client-rust commit:
+- mcp-client-stdio commit:
 - `rustc --version`:
 - OS:

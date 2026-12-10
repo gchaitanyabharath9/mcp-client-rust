@@ -4,7 +4,7 @@
 
 use std::io::{BufReader, Cursor};
 
-use mcp_client_rust::{
+use mcp_client_stdio::{
     encode_notification, encode_request, parse_message, read_line_limited, CallToolResult, Error,
     GetPromptResult, Incoming, InitializeResult, ListPromptsResult, ListResourcesResult,
     ListToolsResult, ReadResourceResult,

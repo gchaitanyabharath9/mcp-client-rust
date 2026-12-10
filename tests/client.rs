@@ -6,13 +6,13 @@ use std::time::{Duration, Instant};
 
 use std::collections::BTreeMap;
 
-use mcp_client_rust::{
+use mcp_client_stdio::{
     Client, ClientOptions, Error, MAX_LIST_PAGES, PROTOCOL_VERSION, SUPPORTED_PROTOCOL_VERSIONS,
 };
 use serde_json::{json, Value};
 
 const MOCK: &str = env!("CARGO_BIN_EXE_mock-mcp-server");
-const CLI: &str = env!("CARGO_BIN_EXE_mcp-client-rust");
+const CLI: &str = env!("CARGO_BIN_EXE_mcp-client-stdio");
 
 fn opts(timeout_ms: u64) -> ClientOptions {
     ClientOptions {

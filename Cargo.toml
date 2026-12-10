@@ -1,5 +1,5 @@
 [package]
-name = "mcp-client-rust"
+name = "mcp-client-stdio"
 version = "0.3.0"
 edition = "2021"
 # Lowest toolchain confirmed locally with the committed Cargo.lock (1.82, 1.85, 1.88 and 1.89
@@ -7,16 +7,16 @@ edition = "2021"
 rust-version = "1.82"
 authors = ["Chaitanya Bharath Gopu"]
 license = "Apache-2.0"
-description = "A small blocking MCP stdio client library and CLI in Rust: spawn a server, negotiate a protocol version, use tools, resources and prompts."
-repository = "https://github.com/gchaitanyabharath9/mcp-client-rust"
-homepage = "https://github.com/gchaitanyabharath9/mcp-client-rust"
+description = "MCP (Model Context Protocol) client for stdio servers: a small blocking Rust library and CLI that spawns a server, negotiates a protocol version, and calls tools, resources and prompts."
+repository = "https://github.com/gchaitanyabharath9/mcp-client-stdio"
+homepage = "https://github.com/gchaitanyabharath9/mcp-client-stdio"
 # Not on docs.rs (unpublished); build the API docs with `cargo doc --no-deps --open`.
-documentation = "https://github.com/gchaitanyabharath9/mcp-client-rust#library"
+documentation = "https://docs.rs/mcp-client-stdio"
 readme = "README.md"
-keywords = ["mcp", "llm", "json-rpc", "client", "stdio"]
+keywords = ["mcp", "mcp-client", "stdio", "json-rpc", "llm"]
 categories = ["command-line-utilities", "development-tools"]
 exclude = ["upgrade-evidence/*"]
-# The crates.io name `mcp-client-rust` belongs to someone else; this crate is not published.
+# The crates.io name `mcp-client-stdio` belongs to someone else; this crate is not published.
 publish = false
 
 [dependencies]

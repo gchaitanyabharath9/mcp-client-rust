@@ -4,12 +4,12 @@ use std::collections::BTreeMap;
 use std::process::ExitCode;
 use std::time::Duration;
 
-use mcp_client_rust::{Client, ClientOptions};
+use mcp_client_stdio::{Client, ClientOptions};
 use serde_json::Value;
 
 const USAGE: &str = "\
 usage:
-  mcp-client-rust [--timeout-secs N] <subcommand> -- <server command> [args...]
+  mcp-client-stdio [--timeout-secs N] <subcommand> -- <server command> [args...]
 
 subcommands:
   info                          print the server's initialize result
@@ -135,7 +135,7 @@ fn parse(argv: Vec<String>) -> Result<Option<Cli>, String> {
     }))
 }
 
-fn run(cli: Cli) -> Result<bool, mcp_client_rust::Error> {
+fn run(cli: Cli) -> Result<bool, mcp_client_stdio::Error> {
     let options = ClientOptions {
         timeout: cli.timeout,
         ..ClientOptions::default()
