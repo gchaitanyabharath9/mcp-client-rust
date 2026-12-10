@@ -12,7 +12,7 @@ cargo test
 RUSTDOCFLAGS="-D warnings" cargo doc --no-deps
 ```
 
-The minimum supported Rust version is 1.85 (`rust-version` in `Cargo.toml`);
+The minimum supported Rust version is 1.82 (`rust-version` in `Cargo.toml`);
 please do not use newer language or library features without raising it.
 
 The integration tests run `tests/support/mock_server.rs` as a real child

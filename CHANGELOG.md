@@ -18,7 +18,7 @@ versions are git tags or commits only.
 - Deterministic hostile-input tests (fixed-seed xorshift, 10,000 inputs per
   parser and for the CLI argument parser).
 - API documentation for every public item, with runnable doctests.
-- CI on Linux, Windows and macOS, an MSRV job (Rust 1.85) and a `cargo doc`
+- CI on Linux, Windows and macOS, an MSRV job (Rust 1.82) and a `cargo doc`
   job; Dependabot for cargo and GitHub Actions.
 
 ### Changed
