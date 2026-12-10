@@ -320,3 +320,51 @@ fn get_prompt_with_and_without_arguments() {
         other => panic!("expected Rpc error, got {other:?}"),
     }
 }
+
+fn cli(args: &[&str]) -> std::process::Output {
+    Command::new(CLI).args(args).output().unwrap()
+}
+
+fn cli_json(args: &[&str]) -> Value {
+    let out = cli(args);
+    assert!(
+        out.status.success(),
+        "{args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    serde_json::from_slice(&out.stdout).unwrap()
+}
+
+#[test]
+fn cli_info_reports_negotiated_version() {
+    let v = cli_json(&["info", "--", MOCK, "--protocol=2025-03-26"]);
+    assert_eq!(v["protocolVersion"], "2025-03-26");
+    assert_eq!(v["serverInfo"]["name"], "mock-mcp-server");
+}
+
+#[test]
+fn cli_resources_and_read() {
+    let v = cli_json(&["resources", "--", MOCK]);
+    assert_eq!(v[0]["uri"], "file:///readme.txt");
+    assert_eq!(v[1]["uri"], "file:///logo.png");
+    let v = cli_json(&["read", "file:///readme.txt", "--", MOCK]);
+    assert_eq!(v["contents"][0]["text"], "hello from a resource\n");
+    let out = cli(&["read", "file:///missing", "--", MOCK]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("Resource not found"));
+}
+
+#[test]
+fn cli_prompts_and_prompt() {
+    let v = cli_json(&["prompts", "--", MOCK]);
+    assert_eq!(v[0]["name"], "summarize");
+    let v = cli_json(&["prompt", "summarize", r#"{"topic":"MCP"}"#, "--", MOCK]);
+    assert_eq!(v["messages"][0]["content"]["text"], "Summarize MCP.");
+    let v = cli_json(&["prompt", "greet", "--", MOCK]);
+    assert_eq!(v["messages"][0]["role"], "assistant");
+    // Non-string prompt arguments are a usage error, caught before spawning.
+    let out = cli(&["prompt", "summarize", r#"{"topic":1}"#, "--", MOCK]);
+    assert_eq!(out.status.code(), Some(2));
+    let out = cli(&["prompt", "summarize", "[]", "--", MOCK]);
+    assert_eq!(out.status.code(), Some(2));
+}
