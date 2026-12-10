@@ -2,10 +2,15 @@
 
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
-[Semantic Versioning](https://semver.org/). The crate is not published, so
-versions are git tags or commits only.
+[Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+
+### Changed
+
+- Published on crates.io as `mcp-client-stdio` (the name is free; the earlier
+  "name taken" note referred to the old name). `publish = false` removed; the
+  README installs from crates.io.
 
 ## [0.3.0] - 2026-12-10
 

@@ -6,21 +6,21 @@ A small blocking Model Context Protocol (MCP) stdio client library and CLI in Ru
 
 It spawns an MCP server as a child process, performs the `initialize` handshake over stdin/stdout and gives you tools, resources and prompts, as a Rust library or from the command line. No async runtime; three dependencies (`serde`, `serde_json`, `thiserror`); `#![forbid(unsafe_code)]`.
 
-> **Not published.** The crates.io name `mcp-client-stdio` belongs to someone else, so this crate has `publish = false`. Install it from git or build from source.
-
 ## Install
 
 Requires Rust 1.82 or newer.
 
 ```
-cargo install --git https://github.com/gchaitanyabharath9/mcp-client-stdio mcp-client-stdio
+cargo install mcp-client-stdio --bin mcp-client-stdio
 ```
+
+(`--bin` skips `mock-mcp-server`, a test helper that ships in the same package.)
 
 As a library dependency:
 
 ```toml
 [dependencies]
-mcp-client-stdio = { git = "https://github.com/gchaitanyabharath9/mcp-client-stdio" }
+mcp-client-stdio = "0.3"
 ```
 
 ## Quick start
