@@ -1,0 +1,63 @@
+# Gates for mcp-client-rust (branch upgrade/2026-12), run locally
+# cargo 1.97.1 (c980f4866 2026-06-30); rustc 1.97.1 (8bab26f4f 2026-07-14); OS: Windows 11
+
+$ cargo fmt --check
+exit=0
+
+$ cargo clippy --all-targets -- -D warnings
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.33s
+exit=0
+
+$ cargo test
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.40s
+     Running unittests src\lib.rs (C:/tmp/upgrade-target/mcp-client-rust\debug\deps\mcp_client_rust-2c6611dbb381fdc1.exe)
+
+running 11 tests
+test tests::encode_notification_has_no_id_and_omits_absent_params ... ok
+test tests::call_tool_result_keeps_unknown_content_fields ... ok
+test tests::encode_request_is_one_line_even_with_newlines_in_strings ... ok
+test tests::parse_error_response_maps_to_rpc_error ... ok
+test tests::parse_notification_and_server_request ... ok
+test tests::parse_success_response ... ok
+test tests::parse_rejects_malformed_and_hostile_messages ... ok
+test tests::read_line_accepts_exactly_limit_and_rejects_one_more ... ok
+test tests::read_line_splits_strips_cr_and_handles_missing_final_newline ... ok
+test tests::tool_without_input_schema_is_rejected ... ok
+test tests::read_line_rejects_line_over_one_mib_default ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running unittests src\main.rs (C:/tmp/upgrade-target/mcp-client-rust\debug\deps\mcp_client_rust-1c9206457e4edcc5.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\client.rs (C:/tmp/upgrade-target/mcp-client-rust\debug\deps\client-91365de74981c867.exe)
+
+running 15 tests
+test spawn_failure_is_typed ... ok
+test unsupported_protocol_version_is_refused ... ok
+test call_tool_success_text_and_structured ... ok
+test initialize_handshake_returns_server_info ... ok
+test tool_level_error_is_a_result_not_an_rpc_error ... ok
+test json_rpc_error_is_surfaced_as_typed_error ... ok
+test non_object_arguments_are_rejected_before_sending ... ok
+test endless_pagination_is_capped ... ok
+test cli_list_prints_json_array ... ok
+test list_tools_follows_pagination_and_answers_server_ping ... ok
+test server_exiting_immediately_fails_initialize ... ok
+test server_exiting_mid_session_is_reported ... ok
+test oversized_line_is_rejected ... ok
+test cli_call_prints_result_and_maps_errors_to_exit_codes ... ok
+test timeout_fires_and_late_or_missing_reply_does_not_poison_client ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.52s
+
+   Doc-tests mcp_client_rust
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+exit=0
