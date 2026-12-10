@@ -7,6 +7,7 @@
 //! thread feeds lines into a channel, so no async runtime is needed.
 #![forbid(unsafe_code)]
 
+use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
@@ -17,8 +18,13 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
-/// The MCP protocol revision this client requests in `initialize`.
+/// The MCP protocol revision this client offers in `initialize` (the newest it speaks).
 pub const PROTOCOL_VERSION: &str = "2025-06-18";
+
+/// Every protocol revision this client accepts in the server's `initialize`
+/// answer, newest first. A server may answer with an older revision than the
+/// one offered; the client accepts it if it is in this list.
+pub const SUPPORTED_PROTOCOL_VERSIONS: &[&str] = &["2025-06-18", "2025-03-26", "2024-11-05"];
 
 /// Default cap on the size of one incoming line (1 MiB), excluding the newline.
 pub const DEFAULT_MAX_LINE_BYTES: usize = 1024 * 1024;
@@ -55,7 +61,7 @@ pub enum Error {
     Protocol(String),
     /// The server negotiated a protocol version this client does not speak.
     #[error(
-        "server replied with unsupported protocol version {0:?} (client speaks {PROTOCOL_VERSION})"
+        "server replied with unsupported protocol version {0:?} (client accepts {SUPPORTED_PROTOCOL_VERSIONS:?})"
     )]
     UnsupportedProtocolVersion(String),
     /// Tool arguments were not a JSON object.
@@ -145,6 +151,156 @@ pub struct CallToolResult {
     /// `true` when the tool itself reports failure (distinct from a JSON-RPC error).
     #[serde(default)]
     pub is_error: bool,
+}
+
+/// One resource as described by `resources/list`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Resource {
+    /// The resource URI, passed back to [`Client::read_resource`].
+    pub uri: String,
+    /// Programmatic name.
+    pub name: String,
+    /// Human-readable title (MCP 2025-06-18).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// Free-text description.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// MIME type, if the server knows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mime_type: Option<String>,
+    /// Size in bytes, if the server knows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<u64>,
+    /// Optional annotations (audience, priority, ...), kept as raw JSON.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub annotations: Option<Value>,
+}
+
+/// One page of `resources/list`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListResourcesResult {
+    /// Resources on this page.
+    pub resources: Vec<Resource>,
+    /// Cursor for the next page, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
+}
+
+/// The contents of one resource returned by `resources/read`: exactly one of
+/// `text` or `blob` (base64) is normally set.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResourceContents {
+    /// URI of this content (may differ from the requested URI for sub-resources).
+    pub uri: String,
+    /// MIME type, if known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mime_type: Option<String>,
+    /// Text contents.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// Binary contents, base64-encoded as sent by the server (not decoded).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blob: Option<String>,
+}
+
+/// Result of `resources/read`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReadResourceResult {
+    /// One or more content items.
+    pub contents: Vec<ResourceContents>,
+}
+
+/// One argument a prompt template accepts.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PromptArgument {
+    /// Argument name.
+    pub name: String,
+    /// Human-readable title (MCP 2025-06-18).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// Free-text description.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// Whether the server requires this argument.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub required: Option<bool>,
+}
+
+/// One prompt as described by `prompts/list`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Prompt {
+    /// Programmatic name, passed back to [`Client::get_prompt`].
+    pub name: String,
+    /// Human-readable title (MCP 2025-06-18).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// Free-text description.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// Arguments the prompt accepts.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub arguments: Vec<PromptArgument>,
+}
+
+/// One page of `prompts/list`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListPromptsResult {
+    /// Prompts on this page.
+    pub prompts: Vec<Prompt>,
+    /// Cursor for the next page, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
+}
+
+/// One message of a prompt returned by `prompts/get`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PromptMessage {
+    /// `user` or `assistant`.
+    pub role: String,
+    /// The message content (same block shape as tool results).
+    pub content: Content,
+}
+
+/// Result of `prompts/get`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GetPromptResult {
+    /// Optional description of the rendered prompt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// The rendered messages.
+    pub messages: Vec<PromptMessage>,
+}
+
+/// A paginated list result: items plus an optional next cursor.
+trait Page: serde::de::DeserializeOwned {
+    type Item;
+    fn into_parts(self) -> (Vec<Self::Item>, Option<String>);
+}
+
+impl Page for ListToolsResult {
+    type Item = Tool;
+    fn into_parts(self) -> (Vec<Tool>, Option<String>) {
+        (self.tools, self.next_cursor)
+    }
+}
+
+impl Page for ListResourcesResult {
+    type Item = Resource;
+    fn into_parts(self) -> (Vec<Resource>, Option<String>) {
+        (self.resources, self.next_cursor)
+    }
+}
+
+impl Page for ListPromptsResult {
+    type Item = Prompt;
+    fn into_parts(self) -> (Vec<Prompt>, Option<String>) {
+        (self.prompts, self.next_cursor)
+    }
 }
 
 /// A parsed incoming JSON-RPC message.
@@ -369,7 +525,7 @@ impl Client {
         });
         let result = client.request("initialize", Some(params))?;
         let init: InitializeResult = serde_json::from_value(result)?;
-        if init.protocol_version != PROTOCOL_VERSION {
+        if !SUPPORTED_PROTOCOL_VERSIONS.contains(&init.protocol_version.as_str()) {
             return Err(Error::UnsupportedProtocolVersion(init.protocol_version));
         }
         client.notify("notifications/initialized", None)?;
@@ -384,6 +540,12 @@ impl Client {
             .expect("Client is only returned after a successful initialize")
     }
 
+    /// The protocol revision the server answered with (one of
+    /// [`SUPPORTED_PROTOCOL_VERSIONS`]).
+    pub fn protocol_version(&self) -> &str {
+        &self.server_info().protocol_version
+    }
+
     /// Number of incoming lines skipped because they were not valid JSON-RPC.
     pub fn malformed_lines(&self) -> u64 {
         self.malformed_lines
@@ -391,20 +553,59 @@ impl Client {
 
     /// `tools/list`, following `nextCursor` up to [`MAX_LIST_PAGES`] pages.
     pub fn list_tools(&mut self) -> Result<Vec<Tool>> {
-        let mut tools = Vec::new();
+        self.list_all::<ListToolsResult>("tools/list")
+    }
+
+    /// `resources/list`, following `nextCursor` up to [`MAX_LIST_PAGES`] pages.
+    pub fn list_resources(&mut self) -> Result<Vec<Resource>> {
+        self.list_all::<ListResourcesResult>("resources/list")
+    }
+
+    /// `resources/read` for one URI.
+    pub fn read_resource(&mut self, uri: &str) -> Result<ReadResourceResult> {
+        let params = json!({ "uri": uri });
+        Ok(serde_json::from_value(
+            self.request("resources/read", Some(params))?,
+        )?)
+    }
+
+    /// `prompts/list`, following `nextCursor` up to [`MAX_LIST_PAGES`] pages.
+    pub fn list_prompts(&mut self) -> Result<Vec<Prompt>> {
+        self.list_all::<ListPromptsResult>("prompts/list")
+    }
+
+    /// `prompts/get`. MCP prompt arguments are string-to-string; an empty map
+    /// sends no `arguments` field.
+    pub fn get_prompt(
+        &mut self,
+        name: &str,
+        arguments: &BTreeMap<String, String>,
+    ) -> Result<GetPromptResult> {
+        let params = if arguments.is_empty() {
+            json!({ "name": name })
+        } else {
+            json!({ "name": name, "arguments": arguments })
+        };
+        Ok(serde_json::from_value(
+            self.request("prompts/get", Some(params))?,
+        )?)
+    }
+
+    fn list_all<P: Page>(&mut self, method: &str) -> Result<Vec<P::Item>> {
+        let mut items = Vec::new();
         let mut cursor: Option<String> = None;
         for _ in 0..MAX_LIST_PAGES {
             let params = cursor.as_ref().map(|c| json!({ "cursor": c }));
-            let page: ListToolsResult =
-                serde_json::from_value(self.request("tools/list", params)?)?;
-            tools.extend(page.tools);
-            match page.next_cursor {
+            let page: P = serde_json::from_value(self.request(method, params)?)?;
+            let (page_items, next) = page.into_parts();
+            items.extend(page_items);
+            match next {
                 Some(next) => cursor = Some(next),
-                None => return Ok(tools),
+                None => return Ok(items),
             }
         }
         Err(Error::Protocol(format!(
-            "tools/list did not finish within {MAX_LIST_PAGES} pages"
+            "{method} did not finish within {MAX_LIST_PAGES} pages"
         )))
     }
 
@@ -699,6 +900,28 @@ mod tests {
         assert_eq!(r.content[1].kind, "image");
         assert_eq!(r.content[1].extra["mimeType"], "image/png");
         assert_eq!(serde_json::to_value(&r).unwrap(), raw);
+    }
+
+    #[test]
+    fn resource_and_prompt_types_accept_minimal_2024_11_05_shapes() {
+        let r: ListResourcesResult =
+            serde_json::from_value(json!({"resources": [{"uri": "a://b", "name": "b"}]})).unwrap();
+        assert_eq!(r.resources[0].title, None);
+        assert_eq!(r.next_cursor, None);
+        let p: ListPromptsResult =
+            serde_json::from_value(json!({"prompts": [{"name": "p"}]})).unwrap();
+        assert!(p.prompts[0].arguments.is_empty());
+        let g: GetPromptResult = serde_json::from_value(json!({"messages": [
+            {"role": "user", "content": {"type": "image", "data": "AA", "mimeType": "image/png"}}
+        ]}))
+        .unwrap();
+        assert_eq!(g.messages[0].content.kind, "image");
+        assert_eq!(g.messages[0].content.extra["mimeType"], "image/png");
+        // A resource without a URI is not a resource.
+        assert!(serde_json::from_value::<ListResourcesResult>(
+            json!({"resources": [{"name": "x"}]})
+        )
+        .is_err());
     }
 
     #[test]
