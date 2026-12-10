@@ -1,10 +1,25 @@
 [package]
 name = "mcp-client-rust"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 authors = ["Chaitanya Bharath Gopu"]
 license = "Apache-2.0"
-description = "Minimal JSON-RPC 2.0 client for Model Context Protocol servers (early-stage placeholder)."
+description = "A small blocking MCP stdio client library and CLI in Rust: spawn a server, initialize, list tools, call tools."
 repository = "https://github.com/gchaitanyabharath9/mcp-client-rust"
-keywords = ["mcp", "json-rpc", "client", "rust", "ai"]
-categories = ["network-programming"]
+readme = "README.md"
+keywords = ["mcp", "json-rpc", "client", "stdio"]
+categories = ["command-line-utilities"]
+# The crates.io name `mcp-client-rust` belongs to someone else; this crate is not published.
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+
+# Test-only mock MCP server used by the integration tests via CARGO_BIN_EXE_mock-mcp-server.
+[[bin]]
+name = "mock-mcp-server"
+path = "tests/support/mock_server.rs"
+test = false
+doc = false
