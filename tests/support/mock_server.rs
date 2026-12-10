@@ -8,6 +8,11 @@
 //!   --oversized-list     answer `tools/list` with a 2 MiB line
 //!   --endless-cursor     `tools/list` always returns another `nextCursor`
 //!   --old-protocol       answer `initialize` with protocolVersion 2024-11-05
+//!   --protocol=<V>       answer `initialize` with protocolVersion <V>
+//!
+//! Every mode except the exit modes also serves two resources over two pages
+//! (`resources/list`, `resources/read`) and two prompts (`prompts/list`,
+//! `prompts/get` with a required `topic` argument).
 //!
 //! The well-behaved mode also sends noise the client must tolerate: a
 //! notification and a non-JSON line before responses, a response with an
@@ -97,7 +102,7 @@ fn main() {
                     let version = if mode == "--old-protocol" {
                         "2024-11-05"
                     } else {
-                        "2025-06-18"
+                        mode.strip_prefix("--protocol=").unwrap_or("2025-06-18")
                     };
                     result(
                         &id,
@@ -164,6 +169,72 @@ fn main() {
                         }),
                     ),
                     _ => error(&id, -32602, "Unknown tool"),
+                }
+            }
+            "resources/list" => {
+                if msg["params"]["cursor"] == "r2" {
+                    result(
+                        &id,
+                        json!({"resources": [{
+                            "uri": "file:///logo.png", "name": "logo",
+                            "mimeType": "image/png", "size": 3
+                        }]}),
+                    )
+                } else {
+                    result(
+                        &id,
+                        json!({"resources": [{
+                            "uri": "file:///readme.txt", "name": "readme",
+                            "title": "Read me", "mimeType": "text/plain"
+                        }], "nextCursor": "r2"}),
+                    )
+                }
+            }
+            "resources/read" => match msg["params"]["uri"].as_str() {
+                Some("file:///readme.txt") => result(
+                    &id,
+                    json!({"contents": [{
+                        "uri": "file:///readme.txt", "mimeType": "text/plain",
+                        "text": "hello from a resource\n"
+                    }]}),
+                ),
+                Some("file:///logo.png") => result(
+                    &id,
+                    json!({"contents": [{
+                        "uri": "file:///logo.png", "mimeType": "image/png", "blob": "AAEC"
+                    }]}),
+                ),
+                _ => error(&id, -32002, "Resource not found"),
+            },
+            "prompts/list" => result(
+                &id,
+                json!({"prompts": [
+                    {"name": "summarize", "description": "Summarize a topic",
+                     "arguments": [{"name": "topic", "required": true}]},
+                    {"name": "greet"}
+                ]}),
+            ),
+            "prompts/get" => {
+                let params = &msg["params"];
+                match params["name"].as_str() {
+                    Some("summarize") => match params["arguments"]["topic"].as_str() {
+                        Some(topic) => result(
+                            &id,
+                            json!({"description": "Summary prompt", "messages": [{
+                                "role": "user",
+                                "content": {"type": "text", "text": format!("Summarize {topic}.")}
+                            }]}),
+                        ),
+                        None => error(&id, -32602, "missing required argument: topic"),
+                    },
+                    Some("greet") if params.get("arguments").is_none() => result(
+                        &id,
+                        json!({"messages": [{
+                            "role": "assistant", "content": {"type": "text", "text": "Hello."}
+                        }]}),
+                    ),
+                    Some("greet") => error(&id, -32602, "greet takes no arguments"),
+                    _ => error(&id, -32602, "Unknown prompt"),
                 }
             }
             _ => error(&id, -32601, "Method not found"),

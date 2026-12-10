@@ -7,8 +7,8 @@ A small blocking MCP stdio client library and CLI in Rust: spawn a server, initi
 ## What it does today
 
 - Spawns an MCP server process (`command` + `args`) and speaks newline-delimited JSON-RPC 2.0 over its stdin/stdout. The server's stderr is passed through.
-- Sends `initialize` with `protocolVersion` `2025-06-18` and `clientInfo`, then the `notifications/initialized` notification. If the server answers with a different protocol version, the client refuses it (`Error::UnsupportedProtocolVersion`).
-- `tools/list` (follows `nextCursor`, at most 100 pages) and `tools/call` with a JSON-object `arguments` value. Results are parsed into typed structs (`InitializeResult`, `Tool`, `CallToolResult`, `Content`); unknown content fields are kept.
+- Sends `initialize` offering `protocolVersion` `2025-06-18` and `clientInfo`, then the `notifications/initialized` notification. A server may answer `2025-06-18`, `2025-03-26` or `2024-11-05` (`Client::protocol_version` reports which); any other answer is refused (`Error::UnsupportedProtocolVersion`).
+- `tools/list`, `resources/list` and `prompts/list` (each follows `nextCursor`, at most 100 pages), `tools/call` with a JSON-object `arguments` value, `resources/read` and `prompts/get`. Results are parsed into typed structs (`InitializeResult`, `Tool`, `CallToolResult`, `Content`); unknown content fields are kept.
 - Matches responses by request id; responses with unknown ids (for example a reply that arrives after a timeout) are ignored. Server notifications are ignored. Lines that are not valid JSON-RPC are skipped and counted (`Client::malformed_lines`).
 - Answers server-to-client `ping` requests with `{}` and any other server request with JSON-RPC error `-32601`.
 - JSON-RPC `error` objects become `Error::Rpc(RpcError { code, message, data })`. Other failures are typed too: `Timeout`, `ServerExited`, `LineTooLong`, `Protocol`, `Spawn`, `Io`, `Json`, `InvalidArguments`.
@@ -98,8 +98,8 @@ client.shutdown()?;
 ## Limitations
 
 - Only the stdio transport. No Streamable HTTP or SSE.
-- Only `initialize`, `tools/list` and `tools/call` have typed helpers. Resources, prompts, sampling, roots, elicitation, completion, logging control, progress and cancellation are not implemented (`Client::request` can send other methods and returns raw JSON).
-- Exactly one protocol version (`2025-06-18`) is accepted; no fallback to older revisions.
+- Typed helpers cover tools, resources (list/read) and prompts (list/get). Resource templates, subscriptions, sampling, roots, elicitation, completion, logging control, progress and cancellation are not implemented (`Client::request` can send other methods and returns raw JSON).
+- The client does not change its behaviour per negotiated revision; fields a 2024-11-05 server never sends simply stay empty.
 - Blocking API, one request in flight at a time (`&mut self`); no async interface.
 - A response with `id: null` (a server's reply to a request it could not parse) is ignored, so the request ends in a timeout rather than an error.
 - After a line exceeds the size cap the session is unusable; open a new client.
