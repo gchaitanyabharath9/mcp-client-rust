@@ -1,26 +1,26 @@
-# mcp-client-rust
+# mcp-client-stdio
 
 A small blocking Model Context Protocol (MCP) stdio client library and CLI in Rust.
 
-[![ci](https://github.com/gchaitanyabharath9/mcp-client-rust/actions/workflows/ci.yml/badge.svg)](https://github.com/gchaitanyabharath9/mcp-client-rust/actions/workflows/ci.yml)
+[![ci](https://github.com/gchaitanyabharath9/mcp-client-stdio/actions/workflows/ci.yml/badge.svg)](https://github.com/gchaitanyabharath9/mcp-client-stdio/actions/workflows/ci.yml)
 
 It spawns an MCP server as a child process, performs the `initialize` handshake over stdin/stdout and gives you tools, resources and prompts, as a Rust library or from the command line. No async runtime; three dependencies (`serde`, `serde_json`, `thiserror`); `#![forbid(unsafe_code)]`.
 
-> **Not published.** The crates.io name `mcp-client-rust` belongs to someone else, so this crate has `publish = false`. Install it from git or build from source.
+> **Not published.** The crates.io name `mcp-client-stdio` belongs to someone else, so this crate has `publish = false`. Install it from git or build from source.
 
 ## Install
 
 Requires Rust 1.82 or newer.
 
 ```
-cargo install --git https://github.com/gchaitanyabharath9/mcp-client-rust mcp-client-rust
+cargo install --git https://github.com/gchaitanyabharath9/mcp-client-stdio mcp-client-stdio
 ```
 
 As a library dependency:
 
 ```toml
 [dependencies]
-mcp-client-rust = { git = "https://github.com/gchaitanyabharath9/mcp-client-rust" }
+mcp-client-stdio = { git = "https://github.com/gchaitanyabharath9/mcp-client-stdio" }
 ```
 
 ## Quick start
@@ -29,7 +29,7 @@ Build the CLI and the test-only mock server, then talk to the mock (run from the
 
 ```
 $ cargo build
-$ mcp-client-rust call add '{"a":2,"b":40}' -- mock-mcp-server
+$ mcp-client-stdio call add '{"a":2,"b":40}' -- mock-mcp-server
 {
   "content": [
     {
@@ -42,7 +42,7 @@ $ mcp-client-rust call add '{"a":2,"b":40}' -- mock-mcp-server
   },
   "isError": false
 }
-$ mcp-client-rust read file:///readme.txt -- mock-mcp-server
+$ mcp-client-stdio read file:///readme.txt -- mock-mcp-server
 {
   "contents": [
     {
@@ -52,7 +52,7 @@ $ mcp-client-rust read file:///readme.txt -- mock-mcp-server
     }
   ]
 }
-$ mcp-client-rust prompt summarize '{"topic":"MCP"}' -- mock-mcp-server
+$ mcp-client-stdio prompt summarize '{"topic":"MCP"}' -- mock-mcp-server
 {
   "description": "Summary prompt",
   "messages": [
@@ -70,7 +70,7 @@ $ mcp-client-rust prompt summarize '{"topic":"MCP"}' -- mock-mcp-server
 ## CLI
 
 ```
-mcp-client-rust [--timeout-secs N] <subcommand> -- <server command> [args...]
+mcp-client-stdio [--timeout-secs N] <subcommand> -- <server command> [args...]
 
   info                          print the server's initialize result
   list                          list tools
@@ -87,7 +87,7 @@ Output is pretty-printed JSON on stdout. Exit status: 0 ok, 1 error (including a
 ## Library
 
 ```rust
-use mcp_client_rust::{Client, ClientOptions};
+use mcp_client_stdio::{Client, ClientOptions};
 use serde_json::json;
 use std::collections::BTreeMap;
 
@@ -125,7 +125,7 @@ API docs: `cargo doc --no-deps --open`.
 `mcp-guard-mcp` 0.1.0 built from the `mcp-guard-cli` repository (`cargo build --release` of its `mcp-guard-mcp` package) with that repository's `policies/example.yaml`. Paths shortened; the full output is in `upgrade-evidence/gates.txt`.
 
 ```
-$ mcp-client-rust info -- mcp-guard-mcp --policy policies/example.yaml
+$ mcp-client-stdio info -- mcp-guard-mcp --policy policies/example.yaml
 {
   "protocolVersion": "2025-06-18",
   "capabilities": {
@@ -138,12 +138,12 @@ $ mcp-client-rust info -- mcp-guard-mcp --policy policies/example.yaml
   },
   "instructions": "..."
 }
-$ mcp-client-rust list -- mcp-guard-mcp --policy policies/example.yaml | grep '^    "name"'
+$ mcp-client-stdio list -- mcp-guard-mcp --policy policies/example.yaml | grep '^    "name"'
     "name": "check_tool_call",
     "name": "get_guard_status",
     "name": "inspect_tool_schema",
     "name": "validate_policy",
-$ mcp-client-rust call check_tool_call '{"tool_name":"exec_shell","arguments":{"cmd":"ls"}}' \
+$ mcp-client-stdio call check_tool_call '{"tool_name":"exec_shell","arguments":{"cmd":"ls"}}' \
     -- mcp-guard-mcp --policy policies/example.yaml \
     | grep -E '^    "(outcome|policy_sha256)"|^      "(allow|reason|tool|code)"'
       "allow": false,
@@ -152,7 +152,7 @@ $ mcp-client-rust call check_tool_call '{"tool_name":"exec_shell","arguments":{"
     "outcome": "deny",
     "policy_sha256": "78485d3d70acf0c908d4d7f01079d7aa1bf1fe54f3c74b58296e8a64166ae314",
       "code": "TOOL_BLOCKLISTED",
-$ mcp-client-rust resources -- mcp-guard-mcp --policy policies/example.yaml
+$ mcp-client-stdio resources -- mcp-guard-mcp --policy policies/example.yaml
 error: JSON-RPC error -32601: resources/list
 ```
 

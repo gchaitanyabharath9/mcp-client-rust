@@ -10,10 +10,10 @@
 //! runtime is needed.
 //!
 //! ```no_run
-//! use mcp_client_rust::{Client, ClientOptions};
+//! use mcp_client_stdio::{Client, ClientOptions};
 //! use serde_json::json;
 //!
-//! # fn main() -> mcp_client_rust::Result<()> {
+//! # fn main() -> mcp_client_stdio::Result<()> {
 //! let mut client = Client::spawn("my-mcp-server", ["--stdio"], ClientOptions::default())?;
 //! println!("{} speaks {}", client.server_info().server_info.name, client.protocol_version());
 //! for tool in client.list_tools()? {
@@ -389,7 +389,7 @@ pub enum Incoming {
 /// Encode a JSON-RPC request as one newline-terminated line.
 ///
 /// ```
-/// use mcp_client_rust::encode_request;
+/// use mcp_client_stdio::encode_request;
 /// use serde_json::json;
 ///
 /// let line = encode_request(1, "tools/call", Some(&json!({"name": "a\nb"}))).unwrap();
@@ -409,7 +409,7 @@ pub fn encode_request(id: u64, method: &str, params: Option<&Value>) -> Result<V
 /// Encode a JSON-RPC notification as one newline-terminated line.
 ///
 /// ```
-/// let line = mcp_client_rust::encode_notification("notifications/initialized", None).unwrap();
+/// let line = mcp_client_stdio::encode_notification("notifications/initialized", None).unwrap();
 /// assert_eq!(line, b"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n");
 /// ```
 pub fn encode_notification(method: &str, params: Option<&Value>) -> Result<Vec<u8>> {
@@ -436,7 +436,7 @@ fn frame(msg: &Value) -> Result<Vec<u8>> {
 ///
 /// ```
 /// use std::io::Cursor;
-/// use mcp_client_rust::{read_line_limited, Error};
+/// use mcp_client_stdio::{read_line_limited, Error};
 ///
 /// let mut input = Cursor::new(b"{}\r\nlong line\n".to_vec());
 /// assert_eq!(read_line_limited(&mut input, 4).unwrap(), Some(b"{}".to_vec()));
@@ -485,7 +485,7 @@ fn strip_cr(mut line: Vec<u8>) -> Vec<u8> {
 /// as MCP 2025-06-18 removed batching.
 ///
 /// ```
-/// use mcp_client_rust::{parse_message, Incoming};
+/// use mcp_client_stdio::{parse_message, Incoming};
 /// use serde_json::json;
 ///
 /// let msg = parse_message(br#"{"jsonrpc":"2.0","id":7,"result":{"tools":[]}}"#).unwrap();
@@ -589,7 +589,7 @@ impl Client {
     /// revision not in [`SUPPORTED_PROTOCOL_VERSIONS`].
     ///
     /// ```
-    /// use mcp_client_rust::{Client, ClientOptions, Error};
+    /// use mcp_client_stdio::{Client, ClientOptions, Error};
     ///
     /// let err = Client::spawn("no-such-mcp-server-xyz", [""; 0], ClientOptions::default())
     ///     .err()
