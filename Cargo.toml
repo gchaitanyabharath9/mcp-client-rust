@@ -1,6 +1,6 @@
 [package]
 name = "mcp-client-rust"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 # Lowest toolchain confirmed locally with the committed Cargo.lock (1.82, 1.85, 1.88 and 1.89
 # pass; 1.75 cannot read lock file version 4). CI checks it in the msrv job.

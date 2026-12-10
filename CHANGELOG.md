@@ -7,6 +7,8 @@ versions are git tags or commits only.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-10
+
 ### Added
 
 - Protocol version negotiation: the client offers `2025-06-18` and accepts a
@@ -47,5 +49,6 @@ versions are git tags or commits only.
 - A test-only mock server and integration tests that run it as a real child
   process.
 
-[Unreleased]: https://github.com/gchaitanyabharath9/mcp-client-rust/compare/main...HEAD
+[Unreleased]: https://github.com/gchaitanyabharath9/mcp-client-rust/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/gchaitanyabharath9/mcp-client-rust/releases/tag/v0.3.0
 [0.2.0]: https://github.com/gchaitanyabharath9/mcp-client-rust/commits/main
