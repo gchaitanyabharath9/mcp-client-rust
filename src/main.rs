@@ -188,3 +188,58 @@ fn main() -> ExitCode {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 10,000 argument vectors built from a fixed-seed xorshift over CLI
+    /// words and junk: `parse` never panics, and anything it accepts has a
+    /// server command.
+    #[test]
+    fn parse_never_panics_on_hostile_argv() {
+        const WORDS: &[&str] = &[
+            "--",
+            "list",
+            "call",
+            "info",
+            "resources",
+            "read",
+            "prompts",
+            "prompt",
+            "--help",
+            "--timeout-secs",
+            "0",
+            "5",
+            "-1",
+            "{}",
+            "{\"a\":\"b\"}",
+            "{\"a\":1}",
+            "[]",
+            "x",
+            "",
+            "\u{e9}",
+            "18446744073709551616",
+        ];
+        let mut state: u64 = 0x9E37_79B9_7F4A_7C15;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        let mut accepted = 0;
+        for _ in 0..10_000 {
+            let len = (next() % 7) as usize;
+            let argv: Vec<String> = (0..len)
+                .map(|_| WORDS[(next() % WORDS.len() as u64) as usize].to_string())
+                .collect();
+            if let Ok(Some(cli)) = parse(argv) {
+                accepted += 1;
+                assert!(!cli.server.is_empty());
+                assert!(cli.timeout >= Duration::from_secs(1));
+            }
+        }
+        assert!(accepted > 0);
+    }
+}

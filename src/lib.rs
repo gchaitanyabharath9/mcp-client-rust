@@ -351,7 +351,8 @@ fn frame(msg: &Value) -> Result<Vec<u8>> {
 }
 
 /// Read one `\n`-terminated line (a trailing `\r` is stripped) of at most
-/// `limit` bytes. Returns `Ok(None)` at end of stream. A final line without a
+/// `limit` bytes. The limit applies to the raw bytes before the `\n`, so a
+/// trailing `\r` counts towards it. Returns `Ok(None)` at end of stream. A final line without a
 /// newline is returned as-is. A line longer than `limit` is an error and the
 /// stream should be considered unusable afterwards.
 pub fn read_line_limited<R: BufRead>(reader: &mut R, limit: usize) -> Result<Option<Vec<u8>>> {
