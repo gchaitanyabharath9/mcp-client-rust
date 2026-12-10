@@ -2,13 +2,20 @@
 name = "mcp-client-rust"
 version = "0.2.0"
 edition = "2021"
+# Lowest toolchain confirmed locally with the committed Cargo.lock (1.82, 1.85, 1.88 and 1.89
+# pass; 1.75 cannot read lock file version 4). CI checks it in the msrv job.
+rust-version = "1.82"
 authors = ["Chaitanya Bharath Gopu"]
 license = "Apache-2.0"
-description = "A small blocking MCP stdio client library and CLI in Rust: spawn a server, initialize, list tools, call tools."
+description = "A small blocking MCP stdio client library and CLI in Rust: spawn a server, negotiate a protocol version, use tools, resources and prompts."
 repository = "https://github.com/gchaitanyabharath9/mcp-client-rust"
+homepage = "https://github.com/gchaitanyabharath9/mcp-client-rust"
+# Not on docs.rs (unpublished); build the API docs with `cargo doc --no-deps --open`.
+documentation = "https://github.com/gchaitanyabharath9/mcp-client-rust#library"
 readme = "README.md"
-keywords = ["mcp", "json-rpc", "client", "stdio"]
-categories = ["command-line-utilities"]
+keywords = ["mcp", "llm", "json-rpc", "client", "stdio"]
+categories = ["command-line-utilities", "development-tools"]
+exclude = ["upgrade-evidence/*"]
 # The crates.io name `mcp-client-rust` belongs to someone else; this crate is not published.
 publish = false
 

@@ -61,3 +61,333 @@ running 0 tests
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
 exit=0
+
+# ---------------------------------------------------------------------------
+# Gates for mcp-client-rust (branch public-ready/2026-12, HEAD 52527e9), run locally 2026-12-10T14:42Z
+# cargo 1.97.1 (c980f4866 2026-06-30); rustc 1.97.1 (8bab26f4f 2026-07-14); OS: Windows 11
+# CARGO_TARGET_DIR=<target> (outside the clone).
+# NOT RUN: the CI matrix (ubuntu/windows/macos), msrv and doc jobs on GitHub (local commits only, no push).
+
+$ cargo fmt --check
+exit=0
+
+$ cargo clippy --all-targets -- -D warnings
+    Checking mcp-client-rust v0.2.0 (<repo>)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.56s
+exit=0
+
+$ cargo test
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.11s
+     Running unittests src\lib.rs (<target>\debug\deps\mcp_client_rust-2c6611dbb381fdc1.exe)
+
+running 12 tests
+test tests::encode_notification_has_no_id_and_omits_absent_params ... ok
+test tests::tool_without_input_schema_is_rejected ... ok
+test tests::read_line_accepts_exactly_limit_and_rejects_one_more ... ok
+test tests::parse_rejects_malformed_and_hostile_messages ... ok
+test tests::parse_success_response ... ok
+test tests::call_tool_result_keeps_unknown_content_fields ... ok
+test tests::parse_notification_and_server_request ... ok
+test tests::read_line_splits_strips_cr_and_handles_missing_final_newline ... ok
+test tests::resource_and_prompt_types_accept_minimal_2024_11_05_shapes ... ok
+test tests::encode_request_is_one_line_even_with_newlines_in_strings ... ok
+test tests::parse_error_response_maps_to_rpc_error ... ok
+test tests::read_line_rejects_line_over_one_mib_default ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\main.rs (<target>\debug\deps\mcp_client_rust-1c9206457e4edcc5.exe)
+
+running 1 test
+test tests::parse_never_panics_on_hostile_argv ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\client.rs (<target>\debug\deps\client-91365de74981c867.exe)
+
+running 24 tests
+test spawn_failure_is_typed ... ok
+test call_tool_success_text_and_structured ... ok
+test list_prompts_returns_arguments ... ok
+test server_exiting_mid_session_is_reported ... ok
+test cli_list_prints_json_array ... ok
+test get_prompt_with_and_without_arguments ... ok
+test endless_pagination_is_capped ... ok
+test initialize_handshake_returns_server_info ... ok
+test json_rpc_error_is_surfaced_as_typed_error ... ok
+test list_resources_follows_pagination ... ok
+test list_tools_follows_pagination_and_answers_server_ping ... ok
+test oversized_line_is_rejected ... ok
+test cli_info_reports_negotiated_version ... ok
+test non_object_arguments_are_rejected_before_sending ... ok
+test read_resource_text_blob_and_not_found ... ok
+test server_exiting_immediately_fails_initialize ... ok
+test tool_level_error_is_a_result_not_an_rpc_error ... ok
+test unsupported_protocol_version_is_refused ... ok
+test unsupported_version_error_names_accepted_versions ... ok
+test older_protocol_versions_are_accepted ... ok
+test cli_resources_and_read ... ok
+test cli_call_prints_result_and_maps_errors_to_exit_codes ... ok
+test cli_prompts_and_prompt ... ok
+test timeout_fires_and_late_or_missing_reply_does_not_poison_client ... ok
+
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.45s
+
+     Running tests\hostile_input.rs (<target>\debug\deps\hostile_input-2680832a73b10ab6.exe)
+
+running 5 tests
+test trailing_cr_counts_towards_the_line_limit ... ok
+test parse_message_never_panics_and_keeps_invariants ... ok
+test result_types_never_panic_on_hostile_json ... ok
+test read_line_limited_respects_limit_and_reassembles_input ... ok
+test encoded_requests_and_notifications_round_trip ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
+
+   Doc-tests mcp_client_rust
+
+running 6 tests
+test src\lib.rs - (line 12) - compile ... ok
+test src\lib.rs - encode_request (line 391) ... ok
+test src\lib.rs - encode_notification (line 411) ... ok
+test src\lib.rs - read_line_limited (line 437) ... ok
+test src\lib.rs - parse_message (line 487) ... ok
+test src\lib.rs - Client::spawn (line 591) ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.84s
+
+exit=0
+
+$ RUSTDOCFLAGS="-D warnings" cargo doc --no-deps
+ Documenting mcp-client-rust v0.2.0 (<repo>)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.75s
+   Generated <target>\doc\mcp_client_rust\index.html
+exit=0
+
+# MSRV: rust-version = 1.82
+$ cargo +1.82-x86_64-pc-windows-gnu test
+     Running unittests src\lib.rs (<target>\debug\deps\mcp_client_rust-938a5a13b455b8be.exe)
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+     Running unittests src/main.rs (<target>\debug\deps\mcp_client_rust-8b44a3961a8c4780.exe)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+     Running tests\client.rs (<target>\debug\deps\client-1a6d62d0e4df9345.exe)
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.55s
+     Running tests\hostile_input.rs (<target>\debug\deps\hostile_input-0ccf671bd917f395.exe)
+test result_types_never_panic_on_hostile_json ... ok
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.45s
+   Doc-tests mcp_client_rust
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.23s
+exit=0
+
+$ cargo +1.75-x86_64-pc-windows-gnu test --ignore-rust-version   # below MSRV, for the record
+error: failed to parse lock file at: <repo>\Cargo.lock
+
+Caused by:
+  lock file version `4` was found, but this version of Cargo does not understand this lock file, perhaps Cargo needs to be updated?
+exit=101
+
+# Real-server run: mcp-guard-mcp 0.1.0 built read-only from <mcp-guard-repo> (main, 175bb94) with
+#   cargo build --release --offline --manifest-path mcp-guard-mcp/Cargo.toml
+# (mcp-guard-mcp is its own package with its own Cargo.lock, so the prompt's '-p mcp-guard-mcp' form does not match it).
+# Client binary: debug build of this branch. Policy: <mcp-guard-repo>/policies/example.yaml
+$ mcp-client-rust info -- mcp-guard-mcp --policy policies/example.yaml
+{
+  "protocolVersion": "2025-06-18",
+  "capabilities": {
+    "tools": {}
+  },
+  "serverInfo": {
+    "name": "mcp-guard-mcp",
+    "version": "0.1.0",
+    "title": "mcp-guard: policy checks for MCP tool calls"
+  },
+  "instructions": "Advisory evaluation only. mcp-guard-mcp does not execute, block or forward tool calls; acting on this result is up to the client or operator. Runtime enforcement requires mcp-guard-cli (or a gateway) placed in the actual call path. Tools: check_tool_call, validate_policy, inspect_tool_schema, get_guard_status."
+}
+exit=0
+$ mcp-client-rust list -- mcp-guard-mcp --policy policies/example.yaml
+[
+  {
+    "name": "check_tool_call",
+    "description": "ADVISORY. Evaluate a proposed MCP tools/call against the operator's active policy with\nmcp-guard-cli and explain the result (core reason text plus an adapter-generated reason\ncode). It never executes, blocks or forwards the call; the client decides what to do.\nGive either tool_name (+ arguments) or the exact request text.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "arguments": {
+          "additionalProperties": true,
+          "default": null,
+          "description": "Arguments of the proposed call (a JSON object). Only with `tool_name`.",
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "request": {
+          "default": null,
+          "description": "Alternatively, the exact JSON-RPC request text to evaluate byte for byte (a tools/call\nmessage or a batch). Do not combine with `tool_name`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tool_name": {
+          "default": null,
+          "description": "Name of the tool the client proposes to call. Use with `arguments`. Do not combine with `request`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Check a proposed tool call (advisory)"
+    }
+  },
+  {
+    "name": "get_guard_status",
+    "description": "Report server and core versions, supported protocol versions, tools, limits and the\nSHA-256 of the active policy file. No policy content, paths or environment.",
+    "inputSchema": {
+      "properties": {},
+      "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Server status"
+    }
+  },
+  {
+    "name": "inspect_tool_schema",
+    "description": "ADVISORY. Fingerprint one tools/list entry (name, description, inputSchema) and compare it\nwith the active policy's pins and allow/block lists. Descriptions are hashed, not analysed\nfor prompt injection.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "tool": {
+          "additionalProperties": true,
+          "description": "One tool entry as it appears in a tools/list result: name, description, inputSchema.",
+          "type": "object"
+        }
+      },
+      "required": [
+        "tool"
+      ],
+      "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Inspect a tool definition against pins (advisory)"
+    }
+  },
+  {
+    "name": "validate_policy",
+    "description": "ADVISORY. Validate policy YAML (and optional pins YAML) with the mcp-guard-cli parser.\nIt never changes the server's active policy.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "pins_yaml": {
+          "default": null,
+          "description": "Optional pins YAML text (a `pins:` block), validated together with the policy.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "policy_yaml": {
+          "description": "Policy YAML text to validate (at most 64 KiB). It does not replace the active policy.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "policy_yaml"
+      ],
+      "type": "object"
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Validate policy text"
+    }
+  }
+]
+exit=0
+$ mcp-client-rust call check_tool_call '{"tool_name":"get_weather","arguments":{"city":"Paris"}}' -- mcp-guard-mcp --policy policies/example.yaml
+{
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"advisory\":\"Advisory evaluation only. mcp-guard-mcp does not execute, block or forward tool calls; acting on this result is up to the client or operator. Runtime enforcement requires mcp-guard-cli (or a gateway) placed in the actual call path.\",\"applies_to_tool_call\":true,\"decision\":{\"allow\":true,\"reason\":\"permitted by policy\",\"request_sha256\":\"2dfb10509d82cebe973df5464c57e6f0f13c77aece662b8a1ba822ac88576b92\",\"tool\":\"get_weather\"},\"hash_scope\":\"decision.request_sha256 is the SHA-256 of the exact request bytes that were evaluated. It equals the hash of the client's original message only when request_source is client_request_text and those bytes are what the client sends.\",\"input_class\":\"policy\",\"outcome\":\"allow\",\"policy_sha256\":\"78485d3d70acf0c908d4d7f01079d7aa1bf1fe54f3c74b58296e8a64166ae314\",\"reason_code\":{\"batch_item\":null,\"code\":\"ALLOWED_BY_POLICY\",\"mapping_version\":\"2\",\"note\":\"Derived from the core's reason text for machine use; the decision itself comes only from the core.\",\"source\":\"adapter-generated\"},\"request_source\":\"reconstructed_from_tool_name_and_arguments\"}"
+    }
+  ],
+  "structuredContent": {
+    "advisory": "Advisory evaluation only. mcp-guard-mcp does not execute, block or forward tool calls; acting on this result is up to the client or operator. Runtime enforcement requires mcp-guard-cli (or a gateway) placed in the actual call path.",
+    "applies_to_tool_call": true,
+    "decision": {
+      "allow": true,
+      "reason": "permitted by policy",
+      "request_sha256": "2dfb10509d82cebe973df5464c57e6f0f13c77aece662b8a1ba822ac88576b92",
+      "tool": "get_weather"
+    },
+    "hash_scope": "decision.request_sha256 is the SHA-256 of the exact request bytes that were evaluated. It equals the hash of the client's original message only when request_source is client_request_text and those bytes are what the client sends.",
+    "input_class": "policy",
+    "outcome": "allow",
+    "policy_sha256": "78485d3d70acf0c908d4d7f01079d7aa1bf1fe54f3c74b58296e8a64166ae314",
+    "reason_code": {
+      "batch_item": null,
+      "code": "ALLOWED_BY_POLICY",
+      "mapping_version": "2",
+      "note": "Derived from the core's reason text for machine use; the decision itself comes only from the core.",
+      "source": "adapter-generated"
+    },
+    "request_source": "reconstructed_from_tool_name_and_arguments"
+  },
+  "isError": false
+}
+exit=0
+$ mcp-client-rust call check_tool_call '{"tool_name":"exec_shell","arguments":{"cmd":"ls"}}' -- mcp-guard-mcp --policy policies/example.yaml
+{
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"advisory\":\"Advisory evaluation only. mcp-guard-mcp does not execute, block or forward tool calls; acting on this result is up to the client or operator. Runtime enforcement requires mcp-guard-cli (or a gateway) placed in the actual call path.\",\"applies_to_tool_call\":true,\"decision\":{\"allow\":false,\"reason\":\"tool is on the blocklist\",\"request_sha256\":\"e0c9a68e91488130897de94e2c7f9c14c11896f3d6878ab585a98d255e22b9ce\",\"tool\":\"exec_shell\"},\"hash_scope\":\"decision.request_sha256 is the SHA-256 of the exact request bytes that were evaluated. It equals the hash of the client's original message only when request_source is client_request_text and those bytes are what the client sends.\",\"input_class\":\"policy\",\"outcome\":\"deny\",\"policy_sha256\":\"78485d3d70acf0c908d4d7f01079d7aa1bf1fe54f3c74b58296e8a64166ae314\",\"reason_code\":{\"batch_item\":null,\"code\":\"TOOL_BLOCKLISTED\",\"mapping_version\":\"2\",\"note\":\"Derived from the core's reason text for machine use; the decision itself comes only from the core.\",\"source\":\"adapter-generated\"},\"request_source\":\"reconstructed_from_tool_name_and_arguments\"}"
+    }
+  ],
+  "structuredContent": {
+    "advisory": "Advisory evaluation only. mcp-guard-mcp does not execute, block or forward tool calls; acting on this result is up to the client or operator. Runtime enforcement requires mcp-guard-cli (or a gateway) placed in the actual call path.",
+    "applies_to_tool_call": true,
+    "decision": {
+      "allow": false,
+      "reason": "tool is on the blocklist",
+      "request_sha256": "e0c9a68e91488130897de94e2c7f9c14c11896f3d6878ab585a98d255e22b9ce",
+      "tool": "exec_shell"
+    },
+    "hash_scope": "decision.request_sha256 is the SHA-256 of the exact request bytes that were evaluated. It equals the hash of the client's original message only when request_source is client_request_text and those bytes are what the client sends.",
+    "input_class": "policy",
+    "outcome": "deny",
+    "policy_sha256": "78485d3d70acf0c908d4d7f01079d7aa1bf1fe54f3c74b58296e8a64166ae314",
+    "reason_code": {
+      "batch_item": null,
+      "code": "TOOL_BLOCKLISTED",
+      "mapping_version": "2",
+      "note": "Derived from the core's reason text for machine use; the decision itself comes only from the core.",
+      "source": "adapter-generated"
+    },
+    "request_source": "reconstructed_from_tool_name_and_arguments"
+  },
+  "isError": false
+}
+exit=0
+$ mcp-client-rust resources -- mcp-guard-mcp --policy policies/example.yaml
+error: JSON-RPC error -32601: resources/list
+exit=1

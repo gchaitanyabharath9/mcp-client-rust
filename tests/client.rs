@@ -4,7 +4,11 @@
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use mcp_client_rust::{Client, ClientOptions, Error, MAX_LIST_PAGES, PROTOCOL_VERSION};
+use std::collections::BTreeMap;
+
+use mcp_client_rust::{
+    Client, ClientOptions, Error, MAX_LIST_PAGES, PROTOCOL_VERSION, SUPPORTED_PROTOCOL_VERSIONS,
+};
 use serde_json::{json, Value};
 
 const MOCK: &str = env!("CARGO_BIN_EXE_mock-mcp-server");
@@ -154,11 +158,13 @@ fn endless_pagination_is_capped() {
 
 #[test]
 fn unsupported_protocol_version_is_refused() {
-    let err = Client::spawn(MOCK, ["--old-protocol"], opts(10_000))
+    // 2024-11-05 is now negotiated (see `older_protocol_versions_are_accepted`),
+    // so this uses a revision the client does not know.
+    let err = Client::spawn(MOCK, ["--protocol=1999-01-01"], opts(10_000))
         .err()
         .expect("must refuse");
     assert!(
-        matches!(err, Error::UnsupportedProtocolVersion(ref v) if v == "2024-11-05"),
+        matches!(err, Error::UnsupportedProtocolVersion(ref v) if v == "1999-01-01"),
         "got {err:?}"
     );
 }
@@ -216,5 +222,149 @@ fn cli_call_prints_result_and_maps_errors_to_exit_codes() {
     assert_eq!(out.status.code(), Some(2));
 
     let out = Command::new(CLI).args(["list"]).output().unwrap();
+    assert_eq!(out.status.code(), Some(2));
+}
+
+#[test]
+fn older_protocol_versions_are_accepted() {
+    for (mode, want) in [
+        ("--old-protocol", "2024-11-05"),
+        ("--protocol=2025-03-26", "2025-03-26"),
+        ("--protocol=2025-06-18", "2025-06-18"),
+    ] {
+        let mut client = Client::spawn(MOCK, [mode], opts(10_000)).expect(mode);
+        assert_eq!(client.protocol_version(), want);
+        // The session works after negotiating down.
+        let r = client.call_tool("echo", json!({"text": want})).unwrap();
+        assert_eq!(r.content[0].text.as_deref(), Some(want));
+        assert!(client.shutdown().unwrap().success());
+    }
+    assert_eq!(SUPPORTED_PROTOCOL_VERSIONS[0], PROTOCOL_VERSION);
+}
+
+#[test]
+fn unsupported_version_error_names_accepted_versions() {
+    let err = Client::spawn(MOCK, ["--protocol=2099-01-01"], opts(10_000))
+        .err()
+        .expect("must refuse");
+    let msg = err.to_string();
+    for v in SUPPORTED_PROTOCOL_VERSIONS {
+        assert!(msg.contains(v), "{msg}");
+    }
+}
+
+#[test]
+fn list_resources_follows_pagination() {
+    let mut client = connect(&[]);
+    let resources = client.list_resources().unwrap();
+    let uris: Vec<_> = resources.iter().map(|r| r.uri.as_str()).collect();
+    assert_eq!(uris, ["file:///readme.txt", "file:///logo.png"]);
+    assert_eq!(resources[0].title.as_deref(), Some("Read me"));
+    assert_eq!(resources[0].mime_type.as_deref(), Some("text/plain"));
+    assert_eq!(resources[1].size, Some(3));
+}
+
+#[test]
+fn read_resource_text_blob_and_not_found() {
+    let mut client = connect(&[]);
+    let r = client.read_resource("file:///readme.txt").unwrap();
+    assert_eq!(r.contents.len(), 1);
+    assert_eq!(
+        r.contents[0].text.as_deref(),
+        Some("hello from a resource\n")
+    );
+    assert_eq!(r.contents[0].blob, None);
+
+    let r = client.read_resource("file:///logo.png").unwrap();
+    assert_eq!(r.contents[0].blob.as_deref(), Some("AAEC"));
+    assert_eq!(r.contents[0].mime_type.as_deref(), Some("image/png"));
+
+    match client.read_resource("file:///missing") {
+        Err(Error::Rpc(e)) => assert_eq!(e.code, -32002),
+        other => panic!("expected Rpc error, got {other:?}"),
+    }
+    // Still usable afterwards.
+    assert!(client.read_resource("file:///readme.txt").is_ok());
+}
+
+#[test]
+fn list_prompts_returns_arguments() {
+    let mut client = connect(&[]);
+    let prompts = client.list_prompts().unwrap();
+    let names: Vec<_> = prompts.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(names, ["summarize", "greet"]);
+    assert_eq!(prompts[0].arguments[0].name, "topic");
+    assert_eq!(prompts[0].arguments[0].required, Some(true));
+    assert!(prompts[1].arguments.is_empty());
+}
+
+#[test]
+fn get_prompt_with_and_without_arguments() {
+    let mut client = connect(&[]);
+    let mut args = BTreeMap::new();
+    args.insert("topic".to_string(), "MCP".to_string());
+    let r = client.get_prompt("summarize", &args).unwrap();
+    assert_eq!(r.description.as_deref(), Some("Summary prompt"));
+    assert_eq!(r.messages[0].role, "user");
+    assert_eq!(
+        r.messages[0].content.text.as_deref(),
+        Some("Summarize MCP.")
+    );
+
+    // An empty map sends no `arguments` field (the mock refuses one for `greet`).
+    let r = client.get_prompt("greet", &BTreeMap::new()).unwrap();
+    assert_eq!(r.messages[0].role, "assistant");
+
+    match client.get_prompt("summarize", &BTreeMap::new()) {
+        Err(Error::Rpc(e)) => assert_eq!(e.code, -32602),
+        other => panic!("expected Rpc error, got {other:?}"),
+    }
+}
+
+fn cli(args: &[&str]) -> std::process::Output {
+    Command::new(CLI).args(args).output().unwrap()
+}
+
+fn cli_json(args: &[&str]) -> Value {
+    let out = cli(args);
+    assert!(
+        out.status.success(),
+        "{args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    serde_json::from_slice(&out.stdout).unwrap()
+}
+
+#[test]
+fn cli_info_reports_negotiated_version() {
+    let v = cli_json(&["info", "--", MOCK, "--protocol=2025-03-26"]);
+    assert_eq!(v["protocolVersion"], "2025-03-26");
+    assert_eq!(v["serverInfo"]["name"], "mock-mcp-server");
+}
+
+#[test]
+fn cli_resources_and_read() {
+    let v = cli_json(&["resources", "--", MOCK]);
+    assert_eq!(v[0]["uri"], "file:///readme.txt");
+    assert_eq!(v[1]["uri"], "file:///logo.png");
+    let v = cli_json(&["read", "file:///readme.txt", "--", MOCK]);
+    assert_eq!(v["contents"][0]["text"], "hello from a resource\n");
+    let out = cli(&["read", "file:///missing", "--", MOCK]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("Resource not found"));
+}
+
+#[test]
+fn cli_prompts_and_prompt() {
+    let v = cli_json(&["prompts", "--", MOCK]);
+    assert_eq!(v[0]["name"], "summarize");
+    let v = cli_json(&["prompt", "summarize", r#"{"topic":"MCP"}"#, "--", MOCK]);
+    assert_eq!(v["messages"][0]["content"]["text"], "Summarize MCP.");
+    let v = cli_json(&["prompt", "greet", "--", MOCK]);
+    assert_eq!(v["messages"][0]["role"], "assistant");
+    // Non-string prompt arguments are a usage error, caught before spawning.
+    let out = cli(&["prompt", "summarize", r#"{"topic":1}"#, "--", MOCK]);
+    assert_eq!(out.status.code(), Some(2));
+    let out = cli(&["prompt", "summarize", "[]", "--", MOCK]);
     assert_eq!(out.status.code(), Some(2));
 }
