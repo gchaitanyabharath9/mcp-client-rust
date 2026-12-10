@@ -1,11 +1,35 @@
 //! A small, blocking Model Context Protocol (MCP) client for the stdio transport.
 //!
 //! The client spawns a server process, speaks newline-delimited JSON-RPC 2.0 over
-//! the child's stdin/stdout, performs the `initialize` handshake and exposes
-//! `tools/list` and `tools/call`. Responses are matched by request id; server
-//! notifications are ignored; every request has a timeout. A background reader
-//! thread feeds lines into a channel, so no async runtime is needed.
+//! the child's stdin/stdout, performs the `initialize` handshake (offering
+//! MCP 2025-06-18, accepting 2025-03-26 and 2024-11-05 answers) and exposes
+//! tools (`tools/list`, `tools/call`), resources (`resources/list`,
+//! `resources/read`) and prompts (`prompts/list`, `prompts/get`). Responses are
+//! matched by request id; server notifications are ignored; every request has a
+//! timeout. A background reader thread feeds lines into a channel, so no async
+//! runtime is needed.
+//!
+//! ```no_run
+//! use mcp_client_rust::{Client, ClientOptions};
+//! use serde_json::json;
+//!
+//! # fn main() -> mcp_client_rust::Result<()> {
+//! let mut client = Client::spawn("my-mcp-server", ["--stdio"], ClientOptions::default())?;
+//! println!("{} speaks {}", client.server_info().server_info.name, client.protocol_version());
+//! for tool in client.list_tools()? {
+//!     println!("{}", tool.name);
+//! }
+//! let result = client.call_tool("echo", json!({ "text": "hi" }))?;
+//! println!("{:?}", result.content);
+//! client.shutdown()?;
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! The framing and parsing functions ([`encode_request`], [`parse_message`],
+//! [`read_line_limited`]) are public and work without a server.
 #![forbid(unsafe_code)]
+#![warn(missing_docs)]
 
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
@@ -49,13 +73,21 @@ pub enum Error {
     Rpc(RpcError),
     /// No matching response arrived within the configured timeout.
     #[error("timed out after {after:?} waiting for a response to `{method}`")]
-    Timeout { method: String, after: Duration },
+    Timeout {
+        /// The request method that timed out.
+        method: String,
+        /// The configured timeout.
+        after: Duration,
+    },
     /// The server closed its stdout (usually because it exited).
     #[error("server closed its stdout before responding")]
     ServerExited,
     /// An incoming line exceeded the configured size cap.
     #[error("incoming line exceeds the {limit}-byte limit")]
-    LineTooLong { limit: usize },
+    LineTooLong {
+        /// The configured cap in bytes.
+        limit: usize,
+    },
     /// A message was valid JSON but not a valid JSON-RPC 2.0 / MCP message.
     #[error("protocol error: {0}")]
     Protocol(String),
@@ -75,8 +107,11 @@ pub type Result<T, E = Error> = std::result::Result<T, E>;
 /// A JSON-RPC 2.0 error object.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RpcError {
+    /// Error code (for example `-32601` for "method not found").
     pub code: i64,
+    /// Short description from the server.
     pub message: String,
+    /// Optional extra data from the server.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub data: Option<Value>,
 }
@@ -84,8 +119,11 @@ pub struct RpcError {
 /// Name and version of a client or server (`clientInfo` / `serverInfo`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Implementation {
+    /// Programmatic name.
     pub name: String,
+    /// Version string.
     pub version: String,
+    /// Human-readable title (MCP 2025-06-18).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
 }
@@ -94,10 +132,14 @@ pub struct Implementation {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InitializeResult {
+    /// The protocol revision the server chose.
     pub protocol_version: String,
+    /// Server capabilities, kept as raw JSON.
     #[serde(default)]
     pub capabilities: Value,
+    /// The server's name and version.
     pub server_info: Implementation,
+    /// Optional usage hints from the server.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub instructions: Option<String>,
 }
@@ -106,14 +148,20 @@ pub struct InitializeResult {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Tool {
+    /// Programmatic name, passed back to [`Client::call_tool`].
     pub name: String,
+    /// Human-readable title (MCP 2025-06-18).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    /// Free-text description.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+    /// JSON Schema of the arguments (required by MCP).
     pub input_schema: Value,
+    /// JSON Schema of `structuredContent`, if the tool declares one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output_schema: Option<Value>,
+    /// Optional behaviour hints, kept as raw JSON.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub annotations: Option<Value>,
 }
@@ -122,7 +170,9 @@ pub struct Tool {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ListToolsResult {
+    /// Tools on this page.
     pub tools: Vec<Tool>,
+    /// Cursor for the next page, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub next_cursor: Option<String>,
 }
@@ -132,10 +182,13 @@ pub struct ListToolsResult {
 /// field is kept in `extra` so unknown block types survive a round trip.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Content {
+    /// The MCP `type` field.
     #[serde(rename = "type")]
     pub kind: String,
+    /// The text of a `text` block.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
+    /// Every other field, unchanged.
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
@@ -144,8 +197,10 @@ pub struct Content {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CallToolResult {
+    /// Unstructured result blocks.
     #[serde(default)]
     pub content: Vec<Content>,
+    /// Structured result (MCP 2025-06-18), kept as raw JSON.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub structured_content: Option<Value>,
     /// `true` when the tool itself reports failure (distinct from a JSON-RPC error).
@@ -308,23 +363,41 @@ impl Page for ListPromptsResult {
 pub enum Incoming {
     /// A response to one of our requests.
     Response {
+        /// The request id this answers.
         id: Value,
+        /// `result` on success, `error` on failure.
         outcome: std::result::Result<Value, RpcError>,
     },
     /// A notification from the server (no id).
     Notification {
+        /// Notification method.
         method: String,
+        /// Notification parameters, if any.
         params: Option<Value>,
     },
     /// A request from the server to the client.
     Request {
+        /// Request id, echoed in the client's reply.
         id: Value,
+        /// Request method.
         method: String,
+        /// Request parameters, if any.
         params: Option<Value>,
     },
 }
 
 /// Encode a JSON-RPC request as one newline-terminated line.
+///
+/// ```
+/// use mcp_client_rust::encode_request;
+/// use serde_json::json;
+///
+/// let line = encode_request(1, "tools/call", Some(&json!({"name": "a\nb"}))).unwrap();
+/// assert_eq!(
+///     line,
+///     b"{\"id\":1,\"jsonrpc\":\"2.0\",\"method\":\"tools/call\",\"params\":{\"name\":\"a\\nb\"}}\n"
+/// );
+/// ```
 pub fn encode_request(id: u64, method: &str, params: Option<&Value>) -> Result<Vec<u8>> {
     let mut msg = json!({"jsonrpc": "2.0", "id": id, "method": method});
     if let Some(p) = params {
@@ -334,6 +407,11 @@ pub fn encode_request(id: u64, method: &str, params: Option<&Value>) -> Result<V
 }
 
 /// Encode a JSON-RPC notification as one newline-terminated line.
+///
+/// ```
+/// let line = mcp_client_rust::encode_notification("notifications/initialized", None).unwrap();
+/// assert_eq!(line, b"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n");
+/// ```
 pub fn encode_notification(method: &str, params: Option<&Value>) -> Result<Vec<u8>> {
     let mut msg = json!({"jsonrpc": "2.0", "method": method});
     if let Some(p) = params {
@@ -355,6 +433,15 @@ fn frame(msg: &Value) -> Result<Vec<u8>> {
 /// trailing `\r` counts towards it. Returns `Ok(None)` at end of stream. A final line without a
 /// newline is returned as-is. A line longer than `limit` is an error and the
 /// stream should be considered unusable afterwards.
+///
+/// ```
+/// use std::io::Cursor;
+/// use mcp_client_rust::{read_line_limited, Error};
+///
+/// let mut input = Cursor::new(b"{}\r\nlong line\n".to_vec());
+/// assert_eq!(read_line_limited(&mut input, 4).unwrap(), Some(b"{}".to_vec()));
+/// assert!(matches!(read_line_limited(&mut input, 4), Err(Error::LineTooLong { limit: 4 })));
+/// ```
 pub fn read_line_limited<R: BufRead>(reader: &mut R, limit: usize) -> Result<Option<Vec<u8>>> {
     let mut line = Vec::new();
     loop {
@@ -396,6 +483,17 @@ fn strip_cr(mut line: Vec<u8>) -> Vec<u8> {
 
 /// Parse one line into a JSON-RPC message. Batches (JSON arrays) are rejected,
 /// as MCP 2025-06-18 removed batching.
+///
+/// ```
+/// use mcp_client_rust::{parse_message, Incoming};
+/// use serde_json::json;
+///
+/// let msg = parse_message(br#"{"jsonrpc":"2.0","id":7,"result":{"tools":[]}}"#).unwrap();
+/// assert_eq!(msg, Incoming::Response { id: json!(7), outcome: Ok(json!({"tools": []})) });
+///
+/// let err = parse_message(br#"{"jsonrpc":"2.0","id":7}"#).unwrap_err();
+/// assert!(err.to_string().contains("neither"));
+/// ```
 pub fn parse_message(line: &[u8]) -> Result<Incoming> {
     let value: Value = serde_json::from_slice(line)?;
     let Value::Object(mut obj) = value else {
@@ -485,6 +583,19 @@ pub struct Client {
 impl Client {
     /// Spawn `program args...`, then run the `initialize` handshake and send
     /// `notifications/initialized`. The child's stderr is inherited.
+    ///
+    /// Fails with [`Error::Spawn`] if the program cannot be started, and with
+    /// [`Error::UnsupportedProtocolVersion`] if the server answers with a
+    /// revision not in [`SUPPORTED_PROTOCOL_VERSIONS`].
+    ///
+    /// ```
+    /// use mcp_client_rust::{Client, ClientOptions, Error};
+    ///
+    /// let err = Client::spawn("no-such-mcp-server-xyz", [""; 0], ClientOptions::default())
+    ///     .err()
+    ///     .unwrap();
+    /// assert!(matches!(err, Error::Spawn(_)));
+    /// ```
     pub fn spawn<P, I, S>(program: P, args: I, options: ClientOptions) -> Result<Self>
     where
         P: AsRef<OsStr>,
