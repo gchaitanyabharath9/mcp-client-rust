@@ -10,7 +10,7 @@ It spawns an MCP server as a child process, performs the `initialize` handshake 
 
 ## Install
 
-Requires Rust 1.85 or newer.
+Requires Rust 1.82 or newer.
 
 ```
 cargo install --git https://github.com/gchaitanyabharath9/mcp-client-rust mcp-client-rust
@@ -167,7 +167,7 @@ error: JSON-RPC error -32601: resources/list
 - A response with `id: null` (a server's reply to a request it could not parse) is ignored, so that request ends in a timeout rather than an error.
 - After a line exceeds the size cap the session is unusable; open a new client.
 - The mock server is a second binary (`mock-mcp-server`) of this package so tests can find it; `cargo install` installs it too.
-- Tested locally on Windows only. CI is set up for Linux, Windows and macOS plus an MSRV (1.85) job.
+- Tested locally on Windows only. CI is set up for Linux, Windows and macOS plus an MSRV (1.82) job.
 
 ## Contributing
 

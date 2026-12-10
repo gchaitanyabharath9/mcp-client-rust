@@ -2,9 +2,9 @@
 name = "mcp-client-rust"
 version = "0.2.0"
 edition = "2021"
-# Lowest toolchain confirmed locally with the committed Cargo.lock (1.85, 1.88 and 1.89 pass;
-# 1.82 could not resolve the locked dependencies offline). CI checks it in the msrv job.
-rust-version = "1.85"
+# Lowest toolchain confirmed locally with the committed Cargo.lock (1.82, 1.85, 1.88 and 1.89
+# pass; 1.75 cannot read lock file version 4). CI checks it in the msrv job.
+rust-version = "1.82"
 authors = ["Chaitanya Bharath Gopu"]
 license = "Apache-2.0"
 description = "A small blocking MCP stdio client library and CLI in Rust: spawn a server, negotiate a protocol version, use tools, resources and prompts."
