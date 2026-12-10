@@ -16,8 +16,6 @@ readme = "README.md"
 keywords = ["mcp", "mcp-client", "stdio", "json-rpc", "llm"]
 categories = ["command-line-utilities", "development-tools"]
 exclude = ["upgrade-evidence/*"]
-# The crates.io name `mcp-client-stdio` belongs to someone else; this crate is not published.
-publish = false
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
