@@ -175,4 +175,4 @@ Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for
 
 ## Licence
 
-Apache-2.0. See [LICENSE-APACHE](LICENSE-APACHE). © Chaitanya Bharath Gopu.
+Apache-2.0. See [LICENSE](LICENSE). © Chaitanya Bharath Gopu.
