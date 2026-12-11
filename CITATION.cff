@@ -3,8 +3,8 @@ message: "If you use this software, please cite it as below."
 type: software
 title: "mcp-client-stdio"
 abstract: "Blocking MCP stdio client library and CLI in Rust: spawn a server, then use its tools, resources and prompts."
-version: "0.3.0"
-date-released: "2026-12-10"
+version: "0.3.1"
+date-released: "2026-12-16"
 license: Apache-2.0
 repository-code: "https://github.com/gchaitanyabharath9/mcp-client-stdio"
 keywords:
