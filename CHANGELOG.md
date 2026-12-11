@@ -6,11 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-16
+
+No change to the library or its behavior; you can skip this release if you are on 0.3.0.
+
 ### Changed
 
 - Published on crates.io as `mcp-client-stdio` (the name is free; the earlier
   "name taken" note referred to the old name). `publish = false` removed; the
   README installs from crates.io.
+- The crates.io page links the repository homepage and docs.rs.
+- The `v0.3.0` tag predates the removal of `publish = false`, so it differs from the package on crates.io in `Cargo.toml` only; the library code is the same. `v0.3.1` is tagged on the commit that matches what is published.
 
 ## [0.3.0] - 2026-12-10
 
@@ -58,6 +64,7 @@ All notable changes to this project are documented here. The format follows
 - A test-only mock server and integration tests that run it as a real child
   process.
 
-[Unreleased]: https://github.com/gchaitanyabharath9/mcp-client-stdio/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/gchaitanyabharath9/mcp-client-stdio/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/gchaitanyabharath9/mcp-client-stdio/releases/tag/v0.3.1
 [0.3.0]: https://github.com/gchaitanyabharath9/mcp-client-stdio/releases/tag/v0.3.0
 [0.2.0]: https://github.com/gchaitanyabharath9/mcp-client-stdio/commits/main
