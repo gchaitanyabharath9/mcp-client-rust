@@ -10,7 +10,6 @@ license = "Apache-2.0"
 description = "MCP (Model Context Protocol) client for stdio servers: a small blocking Rust library and CLI that spawns a server, negotiates a protocol version, and calls tools, resources and prompts."
 repository = "https://github.com/gchaitanyabharath9/mcp-client-stdio"
 homepage = "https://github.com/gchaitanyabharath9/mcp-client-stdio"
-# Not on docs.rs (unpublished); build the API docs with `cargo doc --no-deps --open`.
 documentation = "https://docs.rs/mcp-client-stdio"
 readme = "README.md"
 keywords = ["mcp", "mcp-client", "stdio", "json-rpc", "llm"]
